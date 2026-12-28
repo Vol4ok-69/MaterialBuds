@@ -2,6 +2,12 @@
 
 An Android companion app for Apple AirPods. It uses Material 3 Expressive, Dynamic Color, and Google Sans Flex. I built and tested it on a Google Pixel 9 (Android 17) with AirPods 4 (no ANC). No root is required.
 
+## Screenshots
+
+| Main screen | Widget & Fast Pair popup | Notification |
+| :---: | :---: | :---: |
+| <img src="screenshots/main.jpg" width="240" alt="Main screen" /> | <img src="screenshots/popup-widget.jpg" width="240" alt="Widget and Fast Pair popup" /> | <img src="screenshots/notification.jpg" width="240" alt="Status bar notification" /> |
+
 ## What it does
 
 - Reads 1% battery levels, charging state, ear detection, and metadata over classic Bluetooth L2CAP (Apple Accessory Protocol, PSM `0x1001`). When L2CAP isn't available, it falls back to BLE advertisements (10% steps).
