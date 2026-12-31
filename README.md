@@ -1,11 +1,19 @@
 # MaterialBuds
 
-An Android companion app for **OnePlus Buds 4** built with Kotlin, Jetpack Compose, **Material 3 Expressive** (Google Sans Flex, Dynamic Color), Glance widgets, a Quick Settings tile, and a Fast Pair-style popup. Forked from MaterialPods and adapted to the native OnePlus `enco link` RFCOMM protocol. No root is required.
+An Android companion app for **OnePlus Buds 4** built with Kotlin, Jetpack Compose, **Material 3 Expressive** (Google Sans Flex, Dynamic Color), Glance widgets, a Quick Settings tile, and a Fast Pair-style popup.
+
+Forked from [numlock14/MaterialPods](https://github.com/numlock14/MaterialPods) and adapted to the native OnePlus `enco link` RFCOMM protocol. No root is required.
+
+## Screenshots
+
+| Device | Controls (Gestures) | Fast Pair popup |
+| :---: | :---: | :---: |
+| <img src="screenshots/main.jpg" width="240" alt="Main device screen" /> | <img src="screenshots/controls.jpg" width="240" alt="Touch controls tab" /> | <img src="screenshots/popup.jpg" width="240" alt="Fast Pair popup" /> |
 
 ## Supported Features (OnePlus Buds 4)
 
 - **Battery & charging** (`1%` resolution): Left, Right, and Charging Case with placement detection (`In ear`, `Out of ear`, `In case`) and charging flag decoding (`0x80` bit).
-- **Audio-reactive battery wave**: `LinearWavyProgressIndicator` animates smoothly both while charging and while media/game/assistant audio is playing on connected earbuds out of the case.
+- **Audio-reactive battery wave**: `LinearWavyProgressIndicator` animates smoothly both while charging and while audio is actively playing on connected earbuds out of the case.
 - **Noise control**: Noise Cancellation (`High`, `Mid`, `Low`, `Auto`), Adaptive, Transparency, and Off.
 - **Device management**: Dual Connection toggle with live connected-device list, firmware version display, renaming, and manual reconnect.
 - **Audio effects**:
@@ -52,6 +60,10 @@ Long-press the connection status pill in the top-right corner of the app to open
 ```bash
 gradle assembleDebug
 ```
+
+## Credits
+
+Based on [numlock14/MaterialPods](https://github.com/numlock14/MaterialPods).
 
 ## License
 
