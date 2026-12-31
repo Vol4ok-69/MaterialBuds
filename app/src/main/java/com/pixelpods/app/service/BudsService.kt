@@ -13,8 +13,8 @@ import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import com.pixelpods.app.MainActivity
 import com.pixelpods.app.R
-import com.pixelpods.app.data.AirPodsRepository
-import com.pixelpods.app.protocol.AirPodsState
+import com.pixelpods.app.data.BudsRepository
+import com.pixelpods.app.protocol.BudsState
 import com.pixelpods.app.ui.i18n.resolveStrings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -24,14 +24,14 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.launch
 
-class AirPodsService : Service() {
+class BudsService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     override fun onCreate() {
         super.onCreate()
-        AirPodsRepository.init(this)
+        BudsRepository.init(this)
         createNotificationChannel()
-        val initialState = AirPodsRepository.state.value
+        val initialState = BudsRepository.state.value
         val initialNotification = buildNotification(initialState)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(
@@ -46,10 +46,10 @@ class AirPodsService : Service() {
             hideNotification()
         }
 
-        AirPodsRepository.startMonitoring()
+        BudsRepository.startMonitoring()
 
         serviceScope.launch {
-            AirPodsRepository.state
+            BudsRepository.state
                 .distinctUntilChangedBy {
                     listOf(
                         it.deviceName,
@@ -76,11 +76,10 @@ class AirPodsService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        AirPodsRepository.init(this)
+        BudsRepository.init(this)
         val asForeground = intent?.getBooleanExtra(EXTRA_AS_FOREGROUND, false) == true
-        val state = AirPodsRepository.state.value
+        val state = BudsRepository.state.value
         if (asForeground || state.notificationEnabled) {
-            // Always satisfy Android's startForegroundService() contract immediately
             showForegroundNotification(state)
             if (!state.notificationEnabled) {
                 hideNotification()
@@ -93,13 +92,13 @@ class AirPodsService : Service() {
 
     override fun onDestroy() {
         serviceScope.cancel()
-        AirPodsRepository.stopMonitoring()
+        BudsRepository.stopMonitoring()
         super.onDestroy()
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
-    private fun showForegroundNotification(state: AirPodsState) {
+    private fun showForegroundNotification(state: BudsState) {
         val notification = buildNotification(state)
         runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -123,7 +122,7 @@ class AirPodsService : Service() {
 
     private fun createNotificationChannel() {
         val manager = getSystemService(NotificationManager::class.java)
-        val s = resolveStrings(AirPodsRepository.state.value.languageOverride)
+        val s = resolveStrings(BudsRepository.state.value.languageOverride)
         val channel = NotificationChannel(
             CHANNEL_ID,
             s.notifChannelName,
@@ -135,7 +134,7 @@ class AirPodsService : Service() {
         manager.createNotificationChannel(channel)
     }
 
-    private fun buildNotification(state: AirPodsState): Notification {
+    private fun buildNotification(state: BudsState): Notification {
         val s = resolveStrings(state.languageOverride)
         val openIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP
@@ -147,11 +146,7 @@ class AirPodsService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val title = if (state.isConnected) {
-            state.deviceName
-        } else {
-            "MaterialPods"
-        }
+        val title = if (state.isConnected) state.deviceName else "MaterialBuds"
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_airpods_tile)
@@ -169,14 +164,14 @@ class AirPodsService : Service() {
     }
 
     companion object {
-        private const val CHANNEL_ID = "pixelpods_battery_channel"
+        private const val CHANNEL_ID = "materialbuds_battery_channel"
         private const val NOTIFICATION_ID = 1001
         private const val EXTRA_AS_FOREGROUND = "extra_as_foreground"
 
         fun start(context: Context) {
-            AirPodsRepository.init(context)
-            val wantForeground = AirPodsRepository.state.value.notificationEnabled
-            val intent = Intent(context, AirPodsService::class.java).apply {
+            BudsRepository.init(context)
+            val wantForeground = BudsRepository.state.value.notificationEnabled
+            val intent = Intent(context, BudsService::class.java).apply {
                 putExtra(EXTRA_AS_FOREGROUND, wantForeground)
             }
             runCatching {

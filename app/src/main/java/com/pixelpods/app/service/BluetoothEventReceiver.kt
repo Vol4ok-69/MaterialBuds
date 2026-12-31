@@ -7,11 +7,11 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.os.Build
-import com.pixelpods.app.data.AirPodsRepository
+import com.pixelpods.app.data.BudsRepository
 
 class BluetoothEventReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        AirPodsRepository.init(context)
+        BudsRepository.init(context)
         val device = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
         } else {
@@ -21,15 +21,22 @@ class BluetoothEventReceiver : BroadcastReceiver() {
 
         when (intent.action) {
             BluetoothDevice.ACTION_ACL_CONNECTED -> {
-                if (device != null && AirPodsRepository.isAirPodsDevice(device)) {
-                    AirPodsService.start(context)
-                    AirPodsRepository.onBluetoothDeviceConnected(device)
+                if (device != null && BudsRepository.isOnePlusBudsDevice(device)) {
+                    BudsService.start(context)
+                    BudsRepository.onBluetoothDeviceConnected(device)
                 }
             }
 
             BluetoothDevice.ACTION_ACL_DISCONNECTED -> {
-                if (device != null && AirPodsRepository.isAirPodsDevice(device)) {
-                    AirPodsRepository.onBluetoothDeviceDisconnected(device)
+                if (device != null && BudsRepository.isOnePlusBudsDevice(device)) {
+                    BudsRepository.onBluetoothDeviceDisconnected(device)
+                }
+            }
+
+            ACTION_BATTERY_LEVEL_CHANGED -> {
+                val level = intent.getIntExtra(EXTRA_BATTERY_LEVEL, -1)
+                if (device != null && level in 0..100 && BudsRepository.isOnePlusBudsDevice(device)) {
+                    BudsRepository.onBatteryLevelChanged(device, level)
                 }
             }
 
@@ -38,19 +45,24 @@ class BluetoothEventReceiver : BroadcastReceiver() {
                     BluetoothProfile.EXTRA_STATE,
                     BluetoothProfile.STATE_DISCONNECTED
                 )
-                if (device != null && AirPodsRepository.isAirPodsDevice(device)) {
+                if (device != null && BudsRepository.isOnePlusBudsDevice(device)) {
                     if (state == BluetoothProfile.STATE_CONNECTED) {
-                        AirPodsService.start(context)
-                        AirPodsRepository.onBluetoothDeviceConnected(device)
+                        BudsService.start(context)
+                        BudsRepository.onBluetoothDeviceConnected(device)
                     } else if (state == BluetoothProfile.STATE_DISCONNECTED) {
-                        AirPodsRepository.onBluetoothDeviceDisconnected(device)
+                        BudsRepository.onBluetoothDeviceDisconnected(device)
                     }
                 }
             }
 
             Intent.ACTION_BOOT_COMPLETED -> {
-                AirPodsService.start(context)
+                BudsService.start(context)
             }
         }
+    }
+
+    companion object {
+        private const val ACTION_BATTERY_LEVEL_CHANGED = "android.bluetooth.device.action.BATTERY_LEVEL_CHANGED"
+        private const val EXTRA_BATTERY_LEVEL = "android.bluetooth.device.extra.BATTERY_LEVEL"
     }
 }

@@ -20,5 +20,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "PixelPods"
+rootProject.name = "MaterialBuds"
 include(":app")

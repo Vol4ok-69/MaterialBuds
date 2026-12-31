@@ -3,7 +3,7 @@ package com.pixelpods.app
 import android.app.Application
 import android.os.Build
 import android.util.Log
-import com.pixelpods.app.data.AirPodsRepository
+import com.pixelpods.app.data.BudsRepository
 import org.lsposed.hiddenapibypass.HiddenApiBypass
 
 class PixelPodsApp : Application() {
@@ -17,10 +17,10 @@ class PixelPodsApp : Application() {
                 Log.w(TAG, "HiddenApiBypass failed: ${it.message}")
             }
         }
-        AirPodsRepository.init(this)
+        BudsRepository.init(this)
     }
 
     companion object {
-        private const val TAG = "PixelPodsApp"
+        private const val TAG = "MaterialBudsApp"
     }
 }

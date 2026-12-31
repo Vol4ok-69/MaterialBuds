@@ -1,6 +1,6 @@
 <resources>
-    <string name="app_name">MaterialPods</string>
-    <string name="tile_label">AirPods</string>
-    <string name="widget_label">MaterialPods · Battery</string>
-    <string name="widget_description">AirPods and case battery in Pixel style</string>
+    <string name="app_name">MaterialBuds</string>
+    <string name="tile_label">OnePlus Buds 4</string>
+    <string name="widget_label">MaterialBuds · Battery</string>
+    <string name="widget_description">OnePlus Buds 4 and case battery in Material You style</string>
 </resources>

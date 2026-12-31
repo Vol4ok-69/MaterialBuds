@@ -8,14 +8,14 @@ import android.os.Build
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import com.pixelpods.app.MainActivity
-import com.pixelpods.app.data.AirPodsRepository
+import com.pixelpods.app.data.BudsRepository
 import com.pixelpods.app.ui.i18n.resolveStrings
 
-class AirPodsTileService : TileService() {
+class BudsTileService : TileService() {
 
     override fun onStartListening() {
         super.onStartListening()
-        AirPodsRepository.init(this)
+        BudsRepository.init(this)
         updateTile()
     }
 
@@ -40,7 +40,7 @@ class AirPodsTileService : TileService() {
 
     private fun updateTile() {
         val tile = qsTile ?: return
-        val state = AirPodsRepository.state.value
+        val state = BudsRepository.state.value
         val s = resolveStrings(state.languageOverride)
         tile.label = state.deviceName
         tile.subtitle = state.summaryString(s.summaryCasePrefix, s.summaryDisconnected)
@@ -52,7 +52,7 @@ class AirPodsTileService : TileService() {
         fun requestListeningState(context: Context) {
             requestListeningState(
                 context,
-                ComponentName(context, AirPodsTileService::class.java)
+                ComponentName(context, BudsTileService::class.java)
             )
         }
     }

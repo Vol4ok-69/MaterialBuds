@@ -37,22 +37,21 @@ import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import com.pixelpods.app.MainActivity
-import com.pixelpods.app.R
-import com.pixelpods.app.data.AirPodsRepository
-import com.pixelpods.app.protocol.AirPodsState
-import com.pixelpods.app.ui.components.AirPodsDrawables
+import com.pixelpods.app.data.BudsRepository
+import com.pixelpods.app.protocol.BudsState
+import com.pixelpods.app.ui.components.BudsDrawables
 import com.pixelpods.app.ui.i18n.Strings
 import com.pixelpods.app.ui.i18n.resolveStrings
 
-class AirPodsWidget : GlanceAppWidget() {
+class BudsWidget : GlanceAppWidget() {
 
     override val sizeMode: SizeMode = SizeMode.Responsive(
         setOf(SIZE_1X1, SIZE_2X1, SIZE_2X2, SIZE_2X3, SIZE_2X4)
     )
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        AirPodsRepository.init(context)
-        val state = AirPodsRepository.currentDisplayState()
+        BudsRepository.init(context)
+        val state = BudsRepository.currentDisplayState()
         val s = resolveStrings(state.languageOverride)
         provideContent {
             GlanceTheme {
@@ -68,11 +67,8 @@ class AirPodsWidget : GlanceAppWidget() {
         }
     }
 
-    /**
-     * 1×1 ultra-minimal widget: charging case icon + exact %.
-     */
     @Composable
-    private fun Tiny1x1CaseWidget(state: AirPodsState) {
+    private fun Tiny1x1CaseWidget(state: BudsState) {
         Column(
             modifier = GlanceModifier
                 .fillMaxSize()
@@ -84,7 +80,7 @@ class AirPodsWidget : GlanceAppWidget() {
             verticalAlignment = Alignment.CenterVertically
         ) {
             Image(
-                provider = ImageProvider(AirPodsDrawables.case(state.model)),
+                provider = ImageProvider(BudsDrawables.case(state.modelName)),
                 contentDescription = "Case",
                 contentScale = ContentScale.Fit,
                 modifier = GlanceModifier.size(26.dp)
@@ -101,11 +97,8 @@ class AirPodsWidget : GlanceAppWidget() {
         }
     }
 
-    /**
-     * 2×1 sleek horizontal strip: L | R | Case with compact icons and percentages.
-     */
     @Composable
-    private fun Strip2x1Widget(state: AirPodsState) {
+    private fun Strip2x1Widget(state: BudsState) {
         Row(
             modifier = GlanceModifier
                 .fillMaxSize()
@@ -117,7 +110,7 @@ class AirPodsWidget : GlanceAppWidget() {
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             StripBatteryItem(
-                iconRes = AirPodsDrawables.leftPod(state.model),
+                iconRes = BudsDrawables.leftPod(state.modelName),
                 level = state.leftBattery,
                 charging = state.leftCharging,
                 isCase = false,
@@ -125,7 +118,7 @@ class AirPodsWidget : GlanceAppWidget() {
             )
             Spacer(modifier = GlanceModifier.width(4.dp))
             StripBatteryItem(
-                iconRes = AirPodsDrawables.rightPod(state.model),
+                iconRes = BudsDrawables.rightPod(state.modelName),
                 level = state.rightBattery,
                 charging = state.rightCharging,
                 isCase = false,
@@ -133,7 +126,7 @@ class AirPodsWidget : GlanceAppWidget() {
             )
             Spacer(modifier = GlanceModifier.width(4.dp))
             StripBatteryItem(
-                iconRes = AirPodsDrawables.case(state.model),
+                iconRes = BudsDrawables.case(state.modelName),
                 level = state.caseBattery,
                 charging = state.caseCharging,
                 isCase = true,
@@ -179,12 +172,8 @@ class AirPodsWidget : GlanceAppWidget() {
         }
     }
 
-    /**
-     * 2×2 minimal square layout:
-     * Clean header + 3 sleek horizontal battery rows (Left, Right, Case) with studio PNG icons.
-     */
     @Composable
-    private fun Compact2x2Widget(state: AirPodsState, s: Strings) {
+    private fun Compact2x2Widget(state: BudsState, s: Strings) {
         Column(
             modifier = GlanceModifier
                 .fillMaxSize()
@@ -212,7 +201,7 @@ class AirPodsWidget : GlanceAppWidget() {
             Spacer(modifier = GlanceModifier.height(8.dp))
 
             CompactBatteryRow(
-                iconRes = AirPodsDrawables.leftPod(state.model),
+                iconRes = BudsDrawables.leftPod(state.modelName),
                 label = "L",
                 level = state.leftBattery,
                 charging = state.leftCharging,
@@ -220,7 +209,7 @@ class AirPodsWidget : GlanceAppWidget() {
             )
             Spacer(modifier = GlanceModifier.height(5.dp))
             CompactBatteryRow(
-                iconRes = AirPodsDrawables.rightPod(state.model),
+                iconRes = BudsDrawables.rightPod(state.modelName),
                 label = "R",
                 level = state.rightBattery,
                 charging = state.rightCharging,
@@ -228,7 +217,7 @@ class AirPodsWidget : GlanceAppWidget() {
             )
             Spacer(modifier = GlanceModifier.height(5.dp))
             CompactBatteryRow(
-                iconRes = AirPodsDrawables.case(state.model),
+                iconRes = BudsDrawables.case(state.modelName),
                 label = s.caseShort,
                 level = state.caseBattery,
                 charging = state.caseCharging,
@@ -285,12 +274,8 @@ class AirPodsWidget : GlanceAppWidget() {
         }
     }
 
-    /**
-     * 2×3 balanced layout:
-     * Header with status + 3 vertical cards (L | R | Кейс) with 28dp studio PNG icons.
-     */
     @Composable
-    private fun Medium2x3Widget(state: AirPodsState, s: Strings) {
+    private fun Medium2x3Widget(state: BudsState, s: Strings) {
         ThreeColumnWidget(
             state = state,
             s = s,
@@ -304,12 +289,8 @@ class AirPodsWidget : GlanceAppWidget() {
         )
     }
 
-    /**
-     * 2×4 full Material You Pixel layout:
-     * Spacious header + 3 full cards matching MainScreen & FastPair popup.
-     */
     @Composable
-    private fun Wide2x4Widget(state: AirPodsState, s: Strings) {
+    private fun Wide2x4Widget(state: BudsState, s: Strings) {
         ThreeColumnWidget(
             state = state,
             s = s,
@@ -325,7 +306,7 @@ class AirPodsWidget : GlanceAppWidget() {
 
     @Composable
     private fun ThreeColumnWidget(
-        state: AirPodsState,
+        state: BudsState,
         s: Strings,
         leftLabel: String,
         rightLabel: String,
@@ -359,7 +340,11 @@ class AirPodsWidget : GlanceAppWidget() {
                 )
                 Spacer(modifier = GlanceModifier.defaultWeight())
                 Text(
-                    text = if (state.isConnected) s.statusConnected else s.statusOffline,
+                    text = when {
+                        state.isDemoMode -> s.statusDemo
+                        state.isConnected -> s.statusConnected
+                        else -> s.statusOffline
+                    },
                     maxLines = 1,
                     style = TextStyle(
                         color = GlanceTheme.colors.primary,
@@ -378,7 +363,7 @@ class AirPodsWidget : GlanceAppWidget() {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 WidgetBatteryCard(
-                    iconRes = AirPodsDrawables.leftPod(state.model),
+                    iconRes = BudsDrawables.leftPod(state.modelName),
                     label = leftLabel,
                     level = state.leftBattery,
                     charging = state.leftCharging,
@@ -389,7 +374,7 @@ class AirPodsWidget : GlanceAppWidget() {
                 )
                 Spacer(modifier = GlanceModifier.width(cardGap))
                 WidgetBatteryCard(
-                    iconRes = AirPodsDrawables.rightPod(state.model),
+                    iconRes = BudsDrawables.rightPod(state.modelName),
                     label = rightLabel,
                     level = state.rightBattery,
                     charging = state.rightCharging,
@@ -400,7 +385,7 @@ class AirPodsWidget : GlanceAppWidget() {
                 )
                 Spacer(modifier = GlanceModifier.width(cardGap))
                 WidgetBatteryCard(
-                    iconRes = AirPodsDrawables.case(state.model),
+                    iconRes = BudsDrawables.case(state.modelName),
                     label = caseLabel,
                     level = state.caseBattery,
                     charging = state.caseCharging,
@@ -470,11 +455,11 @@ class AirPodsWidget : GlanceAppWidget() {
         private val SIZE_2X4 = DpSize(270.dp, 120.dp)
 
         suspend fun refreshAll(context: Context) {
-            AirPodsWidget().updateAll(context)
+            BudsWidget().updateAll(context)
         }
     }
 }
 
-class AirPodsWidgetReceiver : GlanceAppWidgetReceiver() {
-    override val glanceAppWidget: GlanceAppWidget = AirPodsWidget()
+class BudsWidgetReceiver : GlanceAppWidgetReceiver() {
+    override val glanceAppWidget: GlanceAppWidget = BudsWidget()
 }

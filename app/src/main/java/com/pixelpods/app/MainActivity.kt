@@ -25,8 +25,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.pixelpods.app.data.AirPodsRepository
-import com.pixelpods.app.service.AirPodsService
+import com.pixelpods.app.data.BudsRepository
+import com.pixelpods.app.service.BudsService
 import com.pixelpods.app.ui.MainScreen
 import com.pixelpods.app.ui.i18n.LocalAppStrings
 import com.pixelpods.app.ui.i18n.resolveStrings
@@ -37,11 +37,11 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        AirPodsRepository.init(this)
+        BudsRepository.init(this)
 
         setContent {
             PixelPodsTheme {
-                val state by AirPodsRepository.state.collectAsStateWithLifecycle()
+                val state by BudsRepository.state.collectAsStateWithLifecycle()
                 var hasPermissions by remember { mutableStateOf(checkBluetoothPermissions()) }
                 var hasOverlay by remember { mutableStateOf(Settings.canDrawOverlays(this)) }
                 var ignoringBatteryOpt by remember { mutableStateOf(isIgnoringBatteryOptimizations()) }
@@ -54,7 +54,7 @@ class MainActivity : ComponentActivity() {
                             hasOverlay = Settings.canDrawOverlays(this@MainActivity)
                             ignoringBatteryOpt = isIgnoringBatteryOptimizations()
                             if (hasPermissions) {
-                                AirPodsRepository.ensureConnectedIfBonded()
+                                BudsRepository.ensureConnectedIfBonded()
                             }
                         }
                     }
@@ -67,21 +67,13 @@ class MainActivity : ComponentActivity() {
                 ) {
                     hasPermissions = checkBluetoothPermissions()
                     if (hasPermissions) {
-                        AirPodsService.start(this)
-                    }
-                }
-
-                val callPermissionLauncher = rememberLauncherForActivityResult(
-                    contract = ActivityResultContracts.RequestMultiplePermissions()
-                ) {
-                    if (AirPodsRepository.hasCallGesturePermissions()) {
-                        AirPodsRepository.setHeadGesturesEnabled(true)
+                        BudsService.start(this)
                     }
                 }
 
                 LaunchedEffect(hasPermissions) {
                     if (hasPermissions) {
-                        AirPodsService.start(this@MainActivity)
+                        BudsService.start(this@MainActivity)
                     } else {
                         permissionLauncher.launch(requiredPermissions())
                     }
@@ -90,57 +82,55 @@ class MainActivity : ComponentActivity() {
                 val appStrings = remember(state.languageOverride) { resolveStrings(state.languageOverride) }
                 CompositionLocalProvider(LocalAppStrings provides appStrings) {
                     MainScreen(
-                    state = state,
-                    hasBluetoothPermissions = hasPermissions,
-                    hasOverlayPermission = hasOverlay,
-                    ignoringBatteryOptimizations = ignoringBatteryOpt,
-                    onRequestPermissions = { permissionLauncher.launch(requiredPermissions()) },
-                    onRequestOverlayPermission = {
-                        val intent = Intent(
-                            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                            Uri.parse("package:$packageName")
-                        )
-                        startActivity(intent)
-                    },
-                    onRequestBatteryOptimization = {
-                        runCatching {
-                            startActivity(
-                                Intent(
-                                    Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-                                    Uri.parse("package:$packageName")
-                                )
+                        state = state,
+                        hasBluetoothPermissions = hasPermissions,
+                        hasOverlayPermission = hasOverlay,
+                        ignoringBatteryOptimizations = ignoringBatteryOpt,
+                        onRequestPermissions = { permissionLauncher.launch(requiredPermissions()) },
+                        onRequestOverlayPermission = {
+                            val intent = Intent(
+                                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                Uri.parse("package:$packageName")
                             )
-                        }.onFailure {
+                            startActivity(intent)
+                        },
+                        onRequestBatteryOptimization = {
                             runCatching {
-                                startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
-                            }
-                        }
-                    },
-                    onReconnect = { AirPodsRepository.reconnectNow() },
-                    onListeningModeChange = { AirPodsRepository.setListeningMode(it) },
-                    onConversationAwarenessChange = { AirPodsRepository.setConversationAwarenessEnabled(it) },
-                    onAdaptiveVolumeChange = { AirPodsRepository.setAdaptiveVolumeEnabled(it) },
-                    onMicModeChange = { AirPodsRepository.setMicMode(it) },
-                    onAutoPauseChange = { AirPodsRepository.setAutoPauseEnabled(it) },
-                    onPopupEnabledChange = { AirPodsRepository.setPopupEnabled(it) },
-                    onNotificationEnabledChange = { AirPodsRepository.setNotificationEnabled(it) },
-                    onHeadGesturesEnabledChange = { enabled ->
-                        if (enabled && !AirPodsRepository.hasCallGesturePermissions()) {
-                            callPermissionLauncher.launch(
-                                arrayOf(
-                                    Manifest.permission.READ_PHONE_STATE,
-                                    Manifest.permission.ANSWER_PHONE_CALLS
+                                startActivity(
+                                    Intent(
+                                        Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                                        Uri.parse("package:$packageName")
+                                    )
                                 )
-                            )
-                        } else {
-                            AirPodsRepository.setHeadGesturesEnabled(enabled)
-                        }
-                    },
-                    onHeadGestureTestActiveChange = { AirPodsRepository.setHeadGestureTestActive(it) },
-                    onShowPopupPreview = { AirPodsRepository.showFastPairNow() },
-                    onFindChannelToggle = { AirPodsRepository.toggleFindSound(it) },
-                    onRename = { AirPodsRepository.renameAirPods(it) }
-                )
+                            }.onFailure {
+                                runCatching {
+                                    startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                                }
+                            }
+                        },
+                        onReconnect = { BudsRepository.reconnectNow() },
+                        onDisconnect = { BudsRepository.disconnectDevice() },
+                        onNoiseControlModeChange = { BudsRepository.setNoiseControlMode(it) },
+                        onDualConnectionChange = { BudsRepository.setDualConnectionEnabled(it) },
+                        onHiResChange = { BudsRepository.setHiResEnabled(it) },
+                        onSpatialAudioModeChange = { BudsRepository.setSpatialAudioMode(it) },
+                        onEqPresetChange = { BudsRepository.setEqPreset(it) },
+                        onCustomEqBandChange = { index, gain -> BudsRepository.setCustomEqBand(index, gain) },
+                        onResetEq = { BudsRepository.resetCustomEq() },
+                        onGoldenSoundChange = { BudsRepository.setGoldenSoundEnabled(it) },
+                        onGameModeChange = { BudsRepository.setGameModeEnabled(it) },
+                        onGestureActionChange = { isLeft, slot, action ->
+                            BudsRepository.setGestureAction(isLeft, slot, action)
+                        },
+                        onAutoPauseChange = { BudsRepository.setAutoPauseEnabled(it) },
+                        onPopupEnabledChange = { BudsRepository.setPopupEnabled(it) },
+                        onNotificationEnabledChange = { BudsRepository.setNotificationEnabled(it) },
+                        onShowPopupPreview = { BudsRepository.showFastPairNow() },
+                        onFindChannelToggle = { BudsRepository.toggleFindSound(it) },
+                        onRename = { BudsRepository.renameBuds(it) },
+                        onDemoModeChange = { BudsRepository.setDemoModeEnabled(it) },
+                        onLanguageChange = { BudsRepository.setAppLanguage(it) }
+                    )
                 }
             }
         }

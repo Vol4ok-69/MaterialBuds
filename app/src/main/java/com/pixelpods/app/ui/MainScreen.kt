@@ -1,9 +1,11 @@
 package com.pixelpods.app.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateIntAsState
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -11,8 +13,6 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -36,28 +36,36 @@ import androidx.compose.material.icons.rounded.AcUnit
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.DoNotDisturbOn
 import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Hearing
+import androidx.compose.material.icons.rounded.HighQuality
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Layers
-import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.LinkOff
 import androidx.compose.material.icons.rounded.NoiseControlOff
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PauseCircle
-import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Sensors
+import androidx.compose.material.icons.rounded.SpatialAudio
+import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.StopCircle
 import androidx.compose.material.icons.rounded.Terminal
-import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -70,8 +78,12 @@ import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -82,8 +94,6 @@ import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -92,13 +102,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Intent
-import android.net.Uri
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
@@ -108,18 +113,17 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.pixelpods.app.data.AirPodsRepository
-import com.pixelpods.app.protocol.AapProtocol
-import com.pixelpods.app.protocol.AirPodsModel
-import com.pixelpods.app.protocol.AirPodsState
+import com.pixelpods.app.protocol.BudsState
 import com.pixelpods.app.protocol.ConnectionSource
+import com.pixelpods.app.protocol.EqPreset
 import com.pixelpods.app.protocol.FindChannel
-import com.pixelpods.app.protocol.HeadGesture
-import com.pixelpods.app.protocol.ListeningMode
-import com.pixelpods.app.protocol.MicMode
+import com.pixelpods.app.protocol.GestureAction
+import com.pixelpods.app.protocol.GestureSlot
+import com.pixelpods.app.protocol.NoiseControlMode
 import com.pixelpods.app.protocol.PodPlacement
-import com.pixelpods.app.ui.components.AirPodIcon
-import com.pixelpods.app.ui.components.AirPodsCaseIcon
+import com.pixelpods.app.protocol.SpatialAudioMode
+import com.pixelpods.app.ui.components.BudIcon
+import com.pixelpods.app.ui.components.BudsCaseIcon
 import com.pixelpods.app.ui.components.SnowfallBackground
 import com.pixelpods.app.ui.components.isNewYearSeason
 import com.pixelpods.app.ui.i18n.AppLanguage
@@ -127,15 +131,26 @@ import com.pixelpods.app.ui.i18n.LocalAppStrings
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.roundToInt
 
-/**
- * Main screen in a calm, restrained Google Material 3 Expressive style:
- * - Expressive Google Sans Flex typography & spring physics motion
- * - Battery cards immediately under the header with clean flat 2D AirPods 4 icons
- * - Calm blue tonal palette (primaryContainer + secondaryContainer, no loud accents)
- * - Wavy progress indicators for Left, Right, and Charging Case
- * - Shape-morphing connected ToggleButtons + grouped Android 16/17 settings cards
- */
+private enum class MainTab {
+    DEVICE,
+    CONTROLS
+}
+
+private fun groupedShape(index: Int, count: Int): Shape = when {
+    count <= 1 -> RoundedCornerShape(24.dp)
+    index == 0 -> RoundedCornerShape(
+        topStart = 24.dp, topEnd = 24.dp,
+        bottomStart = 6.dp, bottomEnd = 6.dp
+    )
+    index == count - 1 -> RoundedCornerShape(
+        topStart = 6.dp, topEnd = 6.dp,
+        bottomStart = 24.dp, bottomEnd = 24.dp
+    )
+    else -> RoundedCornerShape(6.dp)
+}
+
 @OptIn(
     ExperimentalMaterial3Api::class,
     ExperimentalMaterial3ExpressiveApi::class,
@@ -143,7 +158,7 @@ import java.util.Locale
 )
 @Composable
 fun MainScreen(
-    state: AirPodsState,
+    state: BudsState,
     hasBluetoothPermissions: Boolean,
     hasOverlayPermission: Boolean,
     ignoringBatteryOptimizations: Boolean,
@@ -151,63 +166,39 @@ fun MainScreen(
     onRequestOverlayPermission: () -> Unit,
     onRequestBatteryOptimization: () -> Unit,
     onReconnect: () -> Unit,
-    onListeningModeChange: (ListeningMode) -> Unit,
-    onConversationAwarenessChange: (Boolean) -> Unit,
-    onAdaptiveVolumeChange: (Boolean) -> Unit,
-    onMicModeChange: (MicMode) -> Unit,
+    onDisconnect: () -> Unit,
+    onNoiseControlModeChange: (NoiseControlMode) -> Unit,
+    onDualConnectionChange: (Boolean) -> Unit,
+    onHiResChange: (Boolean) -> Unit,
+    onSpatialAudioModeChange: (SpatialAudioMode) -> Unit,
+    onEqPresetChange: (EqPreset) -> Unit,
+    onCustomEqBandChange: (Int, Int) -> Unit,
+    onResetEq: () -> Unit,
+    onGoldenSoundChange: (Boolean) -> Unit,
+    onGameModeChange: (Boolean) -> Unit,
+    onGestureActionChange: (Boolean, GestureSlot, GestureAction) -> Unit,
     onAutoPauseChange: (Boolean) -> Unit,
     onPopupEnabledChange: (Boolean) -> Unit,
     onNotificationEnabledChange: (Boolean) -> Unit,
-    onHeadGesturesEnabledChange: (Boolean) -> Unit,
-    onHeadGestureTestActiveChange: (Boolean) -> Unit,
     onShowPopupPreview: () -> Unit,
     onFindChannelToggle: (FindChannel) -> Unit,
-    onRename: (String) -> Unit
+    onRename: (String) -> Unit,
+    onDemoModeChange: (Boolean) -> Unit,
+    onLanguageChange: (AppLanguage) -> Unit
 ) {
     val s = LocalAppStrings.current
     val festiveMode = remember { isNewYearSeason() }
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+
+    var selectedTab by remember { mutableStateOf(MainTab.DEVICE) }
+    var selectedGestureIsLeft by remember { mutableStateOf(true) }
+
     var showRenameDialog by remember { mutableStateOf(false) }
     var showConsoleSheet by remember { mutableStateOf(false) }
-    var showHeadTestSheet by remember { mutableStateOf(false) }
-    val previewModelOverride by AirPodsRepository.previewModelOverride.collectAsState()
-    var previewListeningMode by remember { mutableStateOf(ListeningMode.ANC) }
-    var previewConversationAwareness by remember { mutableStateOf(true) }
-
-    val displayState = remember(state, previewModelOverride, previewListeningMode, previewConversationAwareness) {
-        val overrideModel = previewModelOverride
-        if (overrideModel == null) {
-            state
-        } else {
-            state.copy(
-                model = overrideModel,
-                modelLabel = "${overrideModel.displayName} (демо)",
-                listeningMode = if (overrideModel.supportsAdaptive || previewListeningMode != ListeningMode.ADAPTIVE) {
-                    previewListeningMode
-                } else {
-                    ListeningMode.ANC
-                },
-                listeningModeReportedByDevice = overrideModel.supportsAnc,
-                conversationAwarenessEnabled = previewConversationAwareness,
-                conversationAwarenessReported = overrideModel.supportsConversationAwareness
-            )
-        }
-    }
-
-    val effectiveOnListeningModeChange: (ListeningMode) -> Unit = { mode ->
-        if (previewModelOverride != null) {
-            previewListeningMode = mode
-        } else {
-            onListeningModeChange(mode)
-        }
-    }
-    val effectiveOnConversationAwarenessChange: (Boolean) -> Unit = { enabled ->
-        if (previewModelOverride != null) {
-            previewConversationAwareness = enabled
-        } else {
-            onConversationAwarenessChange(enabled)
-        }
-    }
+    var showDualConnectionSheet by remember { mutableStateOf(false) }
+    var showSpatialAudioSheet by remember { mutableStateOf(false) }
+    var showEqSheet by remember { mutableStateOf(false) }
+    var editingGestureSlot by remember { mutableStateOf<GestureSlot?>(null) }
 
     Scaffold(
         modifier = Modifier
@@ -223,7 +214,7 @@ fun MainScreen(
                         horizontalArrangement = Arrangement.spacedBy(if (isCollapsed) 2.dp else 6.dp)
                     ) {
                         Text(
-                            text = displayState.deviceName,
+                            text = if (selectedTab == MainTab.DEVICE) state.deviceName else s.tabControls,
                             style = if (isCollapsed) {
                                 MaterialTheme.typography.titleLarge.copy(fontSize = 19.sp)
                             } else {
@@ -233,7 +224,7 @@ fun MainScreen(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false)
                         )
-                        if (!isCollapsed && festiveMode) {
+                        if (!isCollapsed && festiveMode && selectedTab == MainTab.DEVICE) {
                             Icon(
                                 imageVector = Icons.Rounded.AcUnit,
                                 contentDescription = null,
@@ -241,7 +232,7 @@ fun MainScreen(
                                 modifier = Modifier.size(18.dp)
                             )
                         }
-                        if (!isCollapsed) {
+                        if (!isCollapsed && selectedTab == MainTab.DEVICE) {
                             IconButton(
                                 onClick = { showRenameDialog = true },
                                 modifier = Modifier.size(32.dp)
@@ -258,7 +249,8 @@ fun MainScreen(
                 },
                 actions = {
                     ConnectionStatusPill(
-                        isConnected = displayState.isConnected,
+                        isConnected = state.isConnected,
+                        isDemoMode = state.isDemoMode,
                         onLongClick = { showConsoleSheet = true }
                     )
                     Spacer(modifier = Modifier.width(4.dp))
@@ -280,530 +272,75 @@ fun MainScreen(
                 ),
                 scrollBehavior = scrollBehavior
             )
+        },
+        bottomBar = {
+            NavigationBar(
+                containerColor = MaterialTheme.colorScheme.surfaceContainer
+            ) {
+                NavigationBarItem(
+                    selected = selectedTab == MainTab.DEVICE,
+                    onClick = { selectedTab = MainTab.DEVICE },
+                    icon = { Icon(Icons.Rounded.Headphones, contentDescription = s.tabDevice) },
+                    label = { Text(s.tabDevice) }
+                )
+                NavigationBarItem(
+                    selected = selectedTab == MainTab.CONTROLS,
+                    onClick = { selectedTab = MainTab.CONTROLS },
+                    icon = { Icon(Icons.Rounded.TouchApp, contentDescription = s.tabControls) },
+                    label = { Text(s.tabControls) }
+                )
+            }
         }
     ) { innerPadding ->
         Box(modifier = Modifier.fillMaxSize()) {
             if (festiveMode) {
                 SnowfallBackground(modifier = Modifier.fillMaxSize())
             }
-            LazyColumn(
+
+            Crossfade(
+                targetState = selectedTab,
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp)
-        ) {
-            if (!hasBluetoothPermissions) {
-                item {
-                    PermissionCard(
-                        icon = Icons.AutoMirrored.Rounded.BluetoothSearching,
-                        title = s.permBtTitle,
-                        description = s.permBtDesc,
-                        buttonText = s.permBtButton,
-                        onClick = onRequestPermissions
+                label = "mainTabCrossfade"
+            ) { tab ->
+                when (tab) {
+                    MainTab.DEVICE -> DeviceTabContent(
+                        state = state,
+                        hasBluetoothPermissions = hasBluetoothPermissions,
+                        hasOverlayPermission = hasOverlayPermission,
+                        ignoringBatteryOptimizations = ignoringBatteryOptimizations,
+                        onRequestPermissions = onRequestPermissions,
+                        onRequestOverlayPermission = onRequestOverlayPermission,
+                        onRequestBatteryOptimization = onRequestBatteryOptimization,
+                        onNoiseControlModeChange = onNoiseControlModeChange,
+                        onOpenDualConnection = { showDualConnectionSheet = true },
+                        onHiResChange = onHiResChange,
+                        onOpenSpatialAudio = { showSpatialAudioSheet = true },
+                        onOpenEq = { showEqSheet = true },
+                        onGoldenSoundChange = onGoldenSoundChange,
+                        onGameModeChange = onGameModeChange,
+                        onFindChannelToggle = onFindChannelToggle,
+                        onAutoPauseChange = onAutoPauseChange,
+                        onPopupEnabledChange = onPopupEnabledChange,
+                        onShowPopupPreview = onShowPopupPreview,
+                        onNotificationEnabledChange = onNotificationEnabledChange,
+                        onDisconnect = onDisconnect
+                    )
+
+                    MainTab.CONTROLS -> ControlsTabContent(
+                        state = state,
+                        isLeftSelected = selectedGestureIsLeft,
+                        onSideChange = { selectedGestureIsLeft = it },
+                        onSlotClick = { editingGestureSlot = it }
                     )
                 }
             }
-
-            if (hasBluetoothPermissions && state.popupEnabled && !hasOverlayPermission) {
-                item {
-                    PermissionCard(
-                        icon = Icons.Rounded.Layers,
-                        title = s.permOverlayTitle,
-                        description = s.permOverlayDesc,
-                        buttonText = s.permOverlayButton,
-                        onClick = onRequestOverlayPermission
-                    )
-                }
-            }
-
-            if (hasBluetoothPermissions && !ignoringBatteryOptimizations) {
-                item {
-                    PermissionCard(
-                        icon = Icons.Rounded.BatteryChargingFull,
-                        title = s.permBatteryTitle,
-                        description = s.permBatteryDesc,
-                        buttonText = s.permBatteryButton,
-                        onClick = onRequestBatteryOptimization
-                    )
-                }
-            }
-
-            // Battery cards directly below header (Left, Right, Charging Case)
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        PodBatteryCard(
-                            title = s.left,
-                            model = displayState.model,
-                            isLeft = true,
-                            level = displayState.leftBattery,
-                            isCharging = displayState.leftCharging,
-                            placement = displayState.leftPlacement,
-                            modifier = Modifier.weight(1f)
-                        )
-                        PodBatteryCard(
-                            title = s.right,
-                            model = displayState.model,
-                            isLeft = false,
-                            level = displayState.rightBattery,
-                            isCharging = displayState.rightCharging,
-                            placement = displayState.rightPlacement,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-
-                    CaseBatteryPillCard(
-                        model = displayState.model,
-                        level = displayState.caseBattery,
-                        isCharging = displayState.caseCharging
-                    )
-
-                    if (!displayState.isConnected && displayState.lastUpdatedMs > 0L) {
-                        val lastSeenText = remember(displayState.lastUpdatedMs, s.lastSeenLabel) {
-                            val fmt = SimpleDateFormat("HH:mm", Locale.getDefault())
-                            "${s.lastSeenLabel} · ${fmt.format(Date(displayState.lastUpdatedMs))}"
-                        }
-                        Text(
-                            text = lastSeenText,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier
-                                .align(Alignment.CenterHorizontally)
-                                .padding(top = 2.dp)
-                        )
-                    }
-                }
-            }
-
-            // Noise Control (ANC / Transparency / Adaptive / Off) — only for capable models or devices reporting 0x0D
-            if (displayState.supportsNoiseControl) {
-                item {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        ExpressiveSectionLabel(
-                            text = s.sectionNoiseControl,
-                            icon = Icons.Rounded.NoiseControlOff
-                        )
-                        val modes = displayState.availableListeningModes
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)
-                        ) {
-                            modes.forEachIndexed { index, mode ->
-                                val isSelected = displayState.listeningMode == mode
-                                val modeIcon = when (mode) {
-                                    ListeningMode.OFF -> Icons.Rounded.DoNotDisturbOn
-                                    ListeningMode.TRANSPARENCY -> Icons.Rounded.Hearing
-                                    ListeningMode.ADAPTIVE -> Icons.Rounded.AutoAwesome
-                                    ListeningMode.ANC -> Icons.Rounded.NoiseControlOff
-                                }
-                                ToggleButton(
-                                    checked = isSelected,
-                                    onCheckedChange = { effectiveOnListeningModeChange(mode) },
-                                    shapes = when (index) {
-                                        0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
-                                        modes.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
-                                        else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
-                                    },
-                                    colors = ToggleButtonDefaults.tonalToggleButtonColors(),
-                                    contentPadding = PaddingValues(vertical = 12.dp, horizontal = 4.dp),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .semantics { role = Role.RadioButton }
-                                ) {
-                                    Column(
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = modeIcon,
-                                            contentDescription = s.listeningLabel(mode),
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                        Text(
-                                            text = s.listeningShortLabel(mode),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // TACTIC 5: Shape-Morphing Connected ButtonGroup for Microphone
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    ExpressiveSectionLabel(text = s.sectionMic, icon = Icons.Rounded.Mic)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)
-                    ) {
-                        MicMode.entries.forEachIndexed { index, mode ->
-                            val isSelected = state.micMode == mode
-                            ToggleButton(
-                                checked = isSelected,
-                                onCheckedChange = { onMicModeChange(mode) },
-                                shapes = when (index) {
-                                    0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
-                                    MicMode.entries.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
-                                    else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
-                                },
-                                colors = ToggleButtonDefaults.tonalToggleButtonColors(),
-                                contentPadding = PaddingValues(vertical = 14.dp, horizontal = 10.dp),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .semantics { role = Role.RadioButton }
-                            ) {
-                                if (isSelected) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Check,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                }
-                                Text(
-                                    text = s.micLabel(mode),
-                                    style = MaterialTheme.typography.labelLarge,
-                                    maxLines = 1
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // TACTIC 5: Shape-Morphing Connected ToggleButtons for Find My AirPods
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    ExpressiveSectionLabel(text = s.sectionFindMy, icon = Icons.AutoMirrored.Rounded.VolumeUp)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)
-                    ) {
-                        val leftActive = state.findChannel == FindChannel.LEFT
-                        val rightActive = state.findChannel == FindChannel.RIGHT
-                        val leftCanFind = displayState.isConnected && displayState.leftPlacement != PodPlacement.IN_CASE
-                        val rightCanFind = displayState.isConnected && displayState.rightPlacement != PodPlacement.IN_CASE
-
-                        ToggleButton(
-                            checked = leftActive,
-                            enabled = leftCanFind || leftActive,
-                            onCheckedChange = { onFindChannelToggle(FindChannel.LEFT) },
-                            shapes = ButtonGroupDefaults.connectedLeadingButtonShapes(),
-                            colors = ToggleButtonDefaults.toggleButtonColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                contentColor = MaterialTheme.colorScheme.onSurface,
-                                checkedContainerColor = MaterialTheme.colorScheme.errorContainer,
-                                checkedContentColor = MaterialTheme.colorScheme.onErrorContainer
-                            ),
-                            contentPadding = PaddingValues(vertical = 16.dp, horizontal = 16.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(
-                                imageVector = if (leftActive) Icons.Rounded.StopCircle else Icons.AutoMirrored.Rounded.VolumeUp,
-                                contentDescription = null,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = if (leftActive) s.stop else s.left,
-                                style = MaterialTheme.typography.labelLarge
-                            )
-                        }
-
-                        ToggleButton(
-                            checked = rightActive,
-                            enabled = rightCanFind || rightActive,
-                            onCheckedChange = { onFindChannelToggle(FindChannel.RIGHT) },
-                            shapes = ButtonGroupDefaults.connectedTrailingButtonShapes(),
-                            colors = ToggleButtonDefaults.toggleButtonColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                contentColor = MaterialTheme.colorScheme.onSurface,
-                                checkedContainerColor = MaterialTheme.colorScheme.errorContainer,
-                                checkedContentColor = MaterialTheme.colorScheme.onErrorContainer
-                            ),
-                            contentPadding = PaddingValues(vertical = 16.dp, horizontal = 16.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(
-                                imageVector = if (rightActive) Icons.Rounded.StopCircle else Icons.AutoMirrored.Rounded.VolumeUp,
-                                contentDescription = null,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = if (rightActive) s.stop else s.right,
-                                style = MaterialTheme.typography.labelLarge
-                            )
-                        }
-                    }
-                }
-            }
-
-            // TACTIC 4: Authentic Android 16/17 Expressive Grouped Settings Cards (2dp split-corner stack)
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    ExpressiveSectionLabel(
-                        text = s.sectionSettings,
-                        modifier = Modifier.padding(bottom = 8.dp)
-                    )
-                    if (displayState.supportsConversationAwareness) {
-                        ExpressiveSettingCard(
-                            shape = RoundedCornerShape(
-                                topStart = 24.dp,
-                                topEnd = 24.dp,
-                                bottomStart = 6.dp,
-                                bottomEnd = 6.dp
-                            ),
-                            icon = Icons.Rounded.RecordVoiceOver,
-                            title = s.conversationTitle,
-                            subtitle = s.conversationSubtitle,
-                            checked = displayState.conversationAwarenessEnabled,
-                            onCheckedChange = effectiveOnConversationAwarenessChange
-                        )
-                    }
-                    val showAdaptiveVolume = displayState.model.supportsAdaptive
-                    if (showAdaptiveVolume) {
-                        ExpressiveSettingCard(
-                            shape = if (displayState.supportsConversationAwareness) {
-                                RoundedCornerShape(6.dp)
-                            } else {
-                                RoundedCornerShape(
-                                    topStart = 24.dp,
-                                    topEnd = 24.dp,
-                                    bottomStart = 6.dp,
-                                    bottomEnd = 6.dp
-                                )
-                            },
-                            icon = Icons.Rounded.Tune,
-                            title = s.adaptiveVolumeTitle,
-                            subtitle = s.adaptiveVolumeSubtitle,
-                            checked = displayState.adaptiveVolumeEnabled,
-                            onCheckedChange = onAdaptiveVolumeChange
-                        )
-                    }
-                    ExpressiveSettingCard(
-                        shape = if (displayState.supportsConversationAwareness || showAdaptiveVolume) {
-                            RoundedCornerShape(6.dp)
-                        } else {
-                            RoundedCornerShape(
-                                topStart = 24.dp,
-                                topEnd = 24.dp,
-                                bottomStart = 6.dp,
-                                bottomEnd = 6.dp
-                            )
-                        },
-                        icon = Icons.Rounded.PauseCircle,
-                        title = s.autoPauseTitle,
-                        subtitle = s.autoPauseSubtitle,
-                        checked = state.autoPauseEnabled,
-                        onCheckedChange = onAutoPauseChange
-                    )
-                    ExpressiveSettingCard(
-                        shape = RoundedCornerShape(6.dp),
-                        icon = Icons.AutoMirrored.Rounded.OpenInNew,
-                        title = s.popupTitle,
-                        subtitle = s.popupSubtitle,
-                        checked = state.popupEnabled,
-                        onCheckedChange = onPopupEnabledChange,
-                        extraAction = {
-                            FilledTonalIconButton(
-                                onClick = onShowPopupPreview,
-                                modifier = Modifier.size(36.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Visibility,
-                                    contentDescription = s.popupPreviewCd,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                        }
-                    )
-                    ExpressiveSettingCard(
-                        shape = RoundedCornerShape(
-                            topStart = 6.dp,
-                            topEnd = 6.dp,
-                            bottomStart = 24.dp,
-                            bottomEnd = 24.dp
-                        ),
-                        icon = Icons.Rounded.NotificationsActive,
-                        title = s.notificationTitle,
-                        subtitle = s.notificationSubtitle,
-                        checked = state.notificationEnabled,
-                        onCheckedChange = onNotificationEnabledChange
-                    )
-                }
-            }
-
-            // Clean About section (Model number, Serial number cycle L/R/Case like iOS, Firmware version)
-            if (displayState.hardwareModelNumber != null ||
-                displayState.serialNumber != null ||
-                displayState.firmwareVersion != null
-            ) {
-                item {
-                    val serialCycle = remember(
-                        displayState.serialNumber,
-                        displayState.serialLeft,
-                        displayState.serialRight,
-                        s.serialRowLabel,
-                        s.left,
-                        s.right
-                    ) {
-                        buildList {
-                            displayState.serialNumber?.let { add(s.serialRowLabel to it) }
-                            displayState.serialLeft?.let { add("${s.serialRowLabel} (${s.left})" to it) }
-                            displayState.serialRight?.let { add("${s.serialRowLabel} (${s.right})" to it) }
-                        }
-                    }
-                    var serialIdx by remember { mutableIntStateOf(0) }
-                    val safeSerialIdx = if (serialCycle.isEmpty()) 0 else serialIdx % serialCycle.size
-
-                    val infoRows = buildList {
-                        displayState.hardwareModelNumber?.let { add(Triple(s.modelLabel, it, false)) }
-                        serialCycle.getOrNull(safeSerialIdx)?.let { (lbl, valStr) ->
-                            add(Triple(lbl, valStr, serialCycle.size > 1))
-                        }
-                        displayState.firmwareVersion?.let { add(Triple(s.firmwareRowLabel, it, false)) }
-                    }
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        ExpressiveSectionLabel(
-                            text = s.sectionAbout,
-                            modifier = Modifier.padding(bottom = 8.dp)
-                        )
-                        infoRows.forEachIndexed { idx, (label, value, isClickable) ->
-                            val shape = when {
-                                infoRows.size == 1 -> RoundedCornerShape(24.dp)
-                                idx == 0 -> RoundedCornerShape(
-                                    topStart = 24.dp, topEnd = 24.dp,
-                                    bottomStart = 6.dp, bottomEnd = 6.dp
-                                )
-                                idx == infoRows.lastIndex -> RoundedCornerShape(
-                                    topStart = 6.dp, topEnd = 6.dp,
-                                    bottomStart = 24.dp, bottomEnd = 24.dp
-                                )
-                                else -> RoundedCornerShape(6.dp)
-                            }
-                            Surface(
-                                shape = shape,
-                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(shape)
-                                    .then(
-                                        if (isClickable) {
-                                            Modifier.clickable { serialIdx = (safeSerialIdx + 1) % serialCycle.size }
-                                        } else {
-                                            Modifier
-                                        }
-                                    )
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 18.dp, vertical = 14.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = label,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    Text(
-                                        text = value,
-                                        style = MaterialTheme.typography.bodyMedium.copy(
-                                            fontFamily = FontFamily.Monospace
-                                        ),
-                                        color = if (isClickable) {
-                                            MaterialTheme.colorScheme.primary
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurface
-                                        }
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Subtle Support / Tip card at the very bottom (CloudTips)
-            item {
-                val context = LocalContext.current
-                Surface(
-                    shape = RoundedCornerShape(24.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(24.dp))
-                        .clickable {
-                            runCatching {
-                                context.startActivity(
-                                    Intent(Intent.ACTION_VIEW, Uri.parse("https://pay.cloudtips.ru/p/ff89901a"))
-                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                )
-                            }
-                        }
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(40.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.primaryContainer),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Favorite,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(14.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = s.supportTitle,
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = s.supportSubtitle,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
-            }
-
-            item { Spacer(modifier = Modifier.height(24.dp)) }
-        }
         }
     }
 
     if (showRenameDialog) {
-        RenameAirPodsDialog(
+        RenameBudsDialog(
             currentName = state.deviceName,
             onDismiss = { showRenameDialog = false },
             onConfirm = { newName ->
@@ -815,20 +352,649 @@ fun MainScreen(
 
     if (showConsoleSheet) {
         DeveloperConsoleSheet(
-            state = displayState,
-            previewModelOverride = previewModelOverride,
-            onPreviewModelChange = { AirPodsRepository.setPreviewModelOverride(it) },
+            state = state,
+            onDemoModeChange = onDemoModeChange,
+            onLanguageChange = onLanguageChange,
             onReconnect = onReconnect,
             onDismiss = { showConsoleSheet = false }
         )
     }
 
-    if (showHeadTestSheet) {
-        HeadGestureTestSheet(
+    if (showDualConnectionSheet) {
+        DualConnectionSheet(
             state = state,
-            onActiveChange = onHeadGestureTestActiveChange,
-            onDismiss = { showHeadTestSheet = false }
+            onEnabledChange = onDualConnectionChange,
+            onDismiss = { showDualConnectionSheet = false }
         )
+    }
+
+    if (showSpatialAudioSheet) {
+        SpatialAudioSheet(
+            selectedMode = state.spatialAudioMode,
+            onSelectMode = {
+                onSpatialAudioModeChange(it)
+            },
+            onDismiss = { showSpatialAudioSheet = false }
+        )
+    }
+
+    if (showEqSheet) {
+        EqualizerSheet(
+            preset = state.eqPreset,
+            bands = state.activeEqBands,
+            onPresetChange = onEqPresetChange,
+            onBandChange = onCustomEqBandChange,
+            onReset = onResetEq,
+            onDismiss = { showEqSheet = false }
+        )
+    }
+
+    editingGestureSlot?.let { slot ->
+        val config = if (selectedGestureIsLeft) state.leftGestures else state.rightGestures
+        GestureActionSheet(
+            isLeft = selectedGestureIsLeft,
+            slot = slot,
+            selectedAction = config.actionFor(slot),
+            onSelectAction = { action ->
+                onGestureActionChange(selectedGestureIsLeft, slot, action)
+                editingGestureSlot = null
+            },
+            onDismiss = { editingGestureSlot = null }
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun DeviceTabContent(
+    state: BudsState,
+    hasBluetoothPermissions: Boolean,
+    hasOverlayPermission: Boolean,
+    ignoringBatteryOptimizations: Boolean,
+    onRequestPermissions: () -> Unit,
+    onRequestOverlayPermission: () -> Unit,
+    onRequestBatteryOptimization: () -> Unit,
+    onNoiseControlModeChange: (NoiseControlMode) -> Unit,
+    onOpenDualConnection: () -> Unit,
+    onHiResChange: (Boolean) -> Unit,
+    onOpenSpatialAudio: () -> Unit,
+    onOpenEq: () -> Unit,
+    onGoldenSoundChange: (Boolean) -> Unit,
+    onGameModeChange: (Boolean) -> Unit,
+    onFindChannelToggle: (FindChannel) -> Unit,
+    onAutoPauseChange: (Boolean) -> Unit,
+    onPopupEnabledChange: (Boolean) -> Unit,
+    onShowPopupPreview: () -> Unit,
+    onNotificationEnabledChange: (Boolean) -> Unit,
+    onDisconnect: () -> Unit
+) {
+    val s = LocalAppStrings.current
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp)
+    ) {
+        if (!hasBluetoothPermissions) {
+            item {
+                PermissionCard(
+                    icon = Icons.AutoMirrored.Rounded.BluetoothSearching,
+                    title = s.permBtTitle,
+                    description = s.permBtDesc,
+                    buttonText = s.permBtButton,
+                    onClick = onRequestPermissions
+                )
+            }
+        }
+
+        if (hasBluetoothPermissions && state.popupEnabled && !hasOverlayPermission) {
+            item {
+                PermissionCard(
+                    icon = Icons.Rounded.Layers,
+                    title = s.permOverlayTitle,
+                    description = s.permOverlayDesc,
+                    buttonText = s.permOverlayButton,
+                    onClick = onRequestOverlayPermission
+                )
+            }
+        }
+
+        if (hasBluetoothPermissions && !ignoringBatteryOptimizations) {
+            item {
+                PermissionCard(
+                    icon = Icons.Rounded.BatteryChargingFull,
+                    title = s.permBatteryTitle,
+                    description = s.permBatteryDesc,
+                    buttonText = s.permBatteryButton,
+                    onClick = onRequestBatteryOptimization
+                )
+            }
+        }
+
+        // Battery cards (Left, Right, Charging Case)
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    PodBatteryCard(
+                        title = s.left,
+                        modelName = state.modelName,
+                        isLeft = true,
+                        level = state.leftBattery,
+                        isCharging = state.leftCharging,
+                        placement = state.leftPlacement,
+                        modifier = Modifier.weight(1f)
+                    )
+                    PodBatteryCard(
+                        title = s.right,
+                        modelName = state.modelName,
+                        isLeft = false,
+                        level = state.rightBattery,
+                        isCharging = state.rightCharging,
+                        placement = state.rightPlacement,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                CaseBatteryPillCard(
+                    modelName = state.modelName,
+                    level = state.caseBattery,
+                    isCharging = state.caseCharging
+                )
+
+                if (!state.isConnected && state.lastUpdatedMs > 0L) {
+                    val lastSeenText = remember(state.lastUpdatedMs, s.lastSeenLabel) {
+                        val fmt = SimpleDateFormat("HH:mm", Locale.getDefault())
+                        "${s.lastSeenLabel} · ${fmt.format(Date(state.lastUpdatedMs))}"
+                    }
+                    Text(
+                        text = lastSeenText,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .align(Alignment.CenterHorizontally)
+                            .padding(top = 2.dp)
+                    )
+                }
+            }
+        }
+
+        // Noise control (4 connected ToggleButtons: ANC / Adaptive / Transparency / Off)
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                ExpressiveSectionLabel(
+                    text = s.sectionNoiseControl,
+                    icon = Icons.Rounded.NoiseControlOff
+                )
+                val modes = NoiseControlMode.entries
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)
+                ) {
+                    modes.forEachIndexed { index, mode ->
+                        val isSelected = state.noiseControlMode == mode
+                        val modeIcon = when (mode) {
+                            NoiseControlMode.ANC -> Icons.Rounded.NoiseControlOff
+                            NoiseControlMode.ADAPTIVE -> Icons.Rounded.AutoAwesome
+                            NoiseControlMode.TRANSPARENCY -> Icons.Rounded.Hearing
+                            NoiseControlMode.OFF -> Icons.Rounded.DoNotDisturbOn
+                        }
+                        ToggleButton(
+                            checked = isSelected,
+                            onCheckedChange = { onNoiseControlModeChange(mode) },
+                            shapes = when (index) {
+                                0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                                modes.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                                else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+                            },
+                            colors = ToggleButtonDefaults.tonalToggleButtonColors(),
+                            contentPadding = PaddingValues(vertical = 12.dp, horizontal = 4.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .semantics { role = Role.RadioButton }
+                        ) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = modeIcon,
+                                    contentDescription = s.noiseLabel(mode),
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Text(
+                                    text = s.noiseShortLabel(mode),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Device control: Dual Connection
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                ExpressiveSectionLabel(
+                    text = s.sectionDeviceControl,
+                    icon = Icons.Rounded.Devices
+                )
+                ExpressiveNavigationCard(
+                    shape = RoundedCornerShape(24.dp),
+                    icon = Icons.Rounded.Devices,
+                    title = s.dualConnectionTitle,
+                    subtitle = if (state.dualConnectionEnabled && state.connectedDevices.isNotEmpty()) {
+                        state.connectedDevices.joinToString(" · ")
+                    } else {
+                        s.dualConnectionSubtitle
+                    },
+                    valueText = if (state.dualConnectionEnabled) s.enabledLabel else s.disabledLabel,
+                    onClick = onOpenDualConnection
+                )
+            }
+        }
+
+        // Audio effects (grouped 24dp/6dp cards)
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                ExpressiveSectionLabel(
+                    text = s.sectionAudioEffects,
+                    icon = Icons.Rounded.GraphicEq,
+                    modifier = Modifier.padding(bottom = 8.dp)
+                )
+                ExpressiveSettingCard(
+                    shape = groupedShape(0, 4),
+                    icon = Icons.Rounded.HighQuality,
+                    title = s.hiResTitle,
+                    subtitle = s.hiResSubtitle,
+                    checked = state.hiResEnabled,
+                    onCheckedChange = onHiResChange
+                )
+                ExpressiveNavigationCard(
+                    shape = groupedShape(1, 4),
+                    icon = Icons.Rounded.SpatialAudio,
+                    title = s.spatialAudioTitle,
+                    subtitle = s.spatialAudioSubtitle,
+                    valueText = s.spatialLabel(state.spatialAudioMode),
+                    onClick = onOpenSpatialAudio
+                )
+                ExpressiveNavigationCard(
+                    shape = groupedShape(2, 4),
+                    icon = Icons.Rounded.Equalizer,
+                    title = s.eqTitle,
+                    subtitle = s.eqPresetLabel(state.eqPreset),
+                    valueText = null,
+                    onClick = onOpenEq
+                )
+                ExpressiveSettingCard(
+                    shape = groupedShape(3, 4),
+                    icon = Icons.Rounded.WorkspacePremium,
+                    title = s.goldenSoundTitle,
+                    subtitle = s.goldenSoundSubtitle,
+                    checked = state.goldenSoundEnabled,
+                    onCheckedChange = onGoldenSoundChange
+                )
+            }
+        }
+
+        // Game features
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                ExpressiveSectionLabel(
+                    text = s.sectionGameFeatures,
+                    icon = Icons.Rounded.SportsEsports
+                )
+                ExpressiveSettingCard(
+                    shape = RoundedCornerShape(24.dp),
+                    icon = Icons.Rounded.SportsEsports,
+                    title = s.gameModeTitle,
+                    subtitle = s.gameModeSubtitle,
+                    checked = state.gameModeEnabled,
+                    onCheckedChange = onGameModeChange
+                )
+            }
+        }
+
+        // Find earbuds (Left / Right)
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                ExpressiveSectionLabel(
+                    text = s.sectionFindMy,
+                    icon = Icons.AutoMirrored.Rounded.VolumeUp
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)
+                ) {
+                    val leftActive = state.findChannel == FindChannel.LEFT
+                    val rightActive = state.findChannel == FindChannel.RIGHT
+                    val leftCanFind = state.isConnected && state.leftPlacement != PodPlacement.IN_CASE
+                    val rightCanFind = state.isConnected && state.rightPlacement != PodPlacement.IN_CASE
+
+                    ToggleButton(
+                        checked = leftActive,
+                        enabled = leftCanFind || leftActive,
+                        onCheckedChange = { onFindChannelToggle(FindChannel.LEFT) },
+                        shapes = ButtonGroupDefaults.connectedLeadingButtonShapes(),
+                        colors = ToggleButtonDefaults.toggleButtonColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                            checkedContainerColor = MaterialTheme.colorScheme.errorContainer,
+                            checkedContentColor = MaterialTheme.colorScheme.onErrorContainer
+                        ),
+                        contentPadding = PaddingValues(vertical = 16.dp, horizontal = 16.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = if (leftActive) Icons.Rounded.StopCircle else Icons.AutoMirrored.Rounded.VolumeUp,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = if (leftActive) s.stop else s.left,
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                    }
+
+                    ToggleButton(
+                        checked = rightActive,
+                        enabled = rightCanFind || rightActive,
+                        onCheckedChange = { onFindChannelToggle(FindChannel.RIGHT) },
+                        shapes = ButtonGroupDefaults.connectedTrailingButtonShapes(),
+                        colors = ToggleButtonDefaults.toggleButtonColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                            checkedContainerColor = MaterialTheme.colorScheme.errorContainer,
+                            checkedContentColor = MaterialTheme.colorScheme.onErrorContainer
+                        ),
+                        contentPadding = PaddingValues(vertical = 16.dp, horizontal = 16.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = if (rightActive) Icons.Rounded.StopCircle else Icons.AutoMirrored.Rounded.VolumeUp,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = if (rightActive) s.stop else s.right,
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                    }
+                }
+            }
+        }
+
+        // App settings (grouped 24dp/6dp cards)
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                ExpressiveSectionLabel(
+                    text = s.sectionSettings,
+                    modifier = Modifier.padding(bottom = 8.dp)
+                )
+                ExpressiveSettingCard(
+                    shape = groupedShape(0, 3),
+                    icon = Icons.Rounded.PauseCircle,
+                    title = s.autoPauseTitle,
+                    subtitle = s.autoPauseSubtitle,
+                    checked = state.autoPauseEnabled,
+                    onCheckedChange = onAutoPauseChange
+                )
+                ExpressiveSettingCard(
+                    shape = groupedShape(1, 3),
+                    icon = Icons.AutoMirrored.Rounded.OpenInNew,
+                    title = s.popupTitle,
+                    subtitle = s.popupSubtitle,
+                    checked = state.popupEnabled,
+                    onCheckedChange = onPopupEnabledChange,
+                    extraAction = {
+                        FilledTonalIconButton(
+                            onClick = onShowPopupPreview,
+                            modifier = Modifier.size(36.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Visibility,
+                                contentDescription = s.popupPreviewCd,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                )
+                ExpressiveSettingCard(
+                    shape = groupedShape(2, 3),
+                    icon = Icons.Rounded.NotificationsActive,
+                    title = s.notificationTitle,
+                    subtitle = s.notificationSubtitle,
+                    checked = state.notificationEnabled,
+                    onCheckedChange = onNotificationEnabledChange
+                )
+            }
+        }
+
+        // About earbuds (Model, Firmware, Disconnect button)
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                ExpressiveSectionLabel(
+                    text = s.sectionAboutBuds,
+                    modifier = Modifier.padding(bottom = 8.dp)
+                )
+                InfoRowCard(
+                    shape = groupedShape(0, 2),
+                    label = s.modelLabel,
+                    value = state.modelName
+                )
+                InfoRowCard(
+                    shape = groupedShape(1, 2),
+                    label = s.firmwareRowLabel,
+                    value = state.firmwareVersion ?: "—"
+                )
+                if (state.isConnected) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    OutlinedButton(
+                        onClick = onDisconnect,
+                        shape = CircleShape,
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            contentColor = MaterialTheme.colorScheme.error
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.LinkOff,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(s.disconnectButton)
+                    }
+                }
+            }
+        }
+
+        // Neutral About app card
+        item {
+            Surface(
+                shape = RoundedCornerShape(24.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.secondaryContainer),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Info,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(14.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = s.sectionAboutApp,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = s.aboutAppSubtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        }
+
+        item { Spacer(modifier = Modifier.height(16.dp)) }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun ControlsTabContent(
+    state: BudsState,
+    isLeftSelected: Boolean,
+    onSideChange: (Boolean) -> Unit,
+    onSlotClick: (GestureSlot) -> Unit
+) {
+    val s = LocalAppStrings.current
+    val config = if (isLeftSelected) state.leftGestures else state.rightGestures
+
+    val regularSlots = remember {
+        listOf(
+            GestureSlot.SINGLE_TAP,
+            GestureSlot.DOUBLE_TAP,
+            GestureSlot.TRIPLE_TAP,
+            GestureSlot.VOLUME_SLIDER,
+            GestureSlot.TOUCH_AND_HOLD
+        )
+    }
+    val callSlots = remember {
+        listOf(
+            GestureSlot.CALL_DOUBLE_TAP,
+            GestureSlot.CALL_LONG_PRESS
+        )
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp)
+    ) {
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    text = s.gesturesSubtitle,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 4.dp)
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)
+                ) {
+                    ToggleButton(
+                        checked = isLeftSelected,
+                        onCheckedChange = { onSideChange(true) },
+                        shapes = ButtonGroupDefaults.connectedLeadingButtonShapes(),
+                        colors = ToggleButtonDefaults.tonalToggleButtonColors(),
+                        contentPadding = PaddingValues(vertical = 14.dp, horizontal = 12.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .semantics { role = Role.RadioButton }
+                    ) {
+                        if (isLeftSelected) {
+                            Icon(
+                                imageVector = Icons.Rounded.Check,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                        }
+                        Text(s.left, style = MaterialTheme.typography.labelLarge)
+                    }
+                    ToggleButton(
+                        checked = !isLeftSelected,
+                        onCheckedChange = { onSideChange(false) },
+                        shapes = ButtonGroupDefaults.connectedTrailingButtonShapes(),
+                        colors = ToggleButtonDefaults.tonalToggleButtonColors(),
+                        contentPadding = PaddingValues(vertical = 14.dp, horizontal = 12.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .semantics { role = Role.RadioButton }
+                    ) {
+                        if (!isLeftSelected) {
+                            Icon(
+                                imageVector = Icons.Rounded.Check,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                        }
+                        Text(s.right, style = MaterialTheme.typography.labelLarge)
+                    }
+                }
+            }
+        }
+
+        // Before or after a call
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                ExpressiveSectionLabel(
+                    text = s.sectionBeforeAfterCall,
+                    icon = Icons.Rounded.TouchApp,
+                    modifier = Modifier.padding(bottom = 8.dp)
+                )
+                regularSlots.forEachIndexed { index, slot ->
+                    GestureSlotCard(
+                        shape = groupedShape(index, regularSlots.size),
+                        title = s.gestureSlotLabel(slot),
+                        actionLabel = s.gestureActionLabel(config.actionFor(slot)),
+                        onClick = { onSlotClick(slot) }
+                    )
+                }
+            }
+        }
+
+        // During a call
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                ExpressiveSectionLabel(
+                    text = s.sectionDuringCall,
+                    icon = Icons.Rounded.Call,
+                    modifier = Modifier.padding(bottom = 8.dp)
+                )
+                callSlots.forEachIndexed { index, slot ->
+                    GestureSlotCard(
+                        shape = groupedShape(index, callSlots.size),
+                        title = s.gestureSlotLabel(slot),
+                        actionLabel = s.gestureActionLabel(config.actionFor(slot)),
+                        onClick = { onSlotClick(slot) }
+                    )
+                }
+            }
+        }
+
+        item { Spacer(modifier = Modifier.height(16.dp)) }
     }
 }
 
@@ -863,21 +1029,23 @@ private fun ExpressiveSectionLabel(
 @Composable
 private fun ConnectionStatusPill(
     isConnected: Boolean,
+    isDemoMode: Boolean,
     onLongClick: () -> Unit
 ) {
+    val s = LocalAppStrings.current
     val containerColor by animateColorAsState(
-        targetValue = if (isConnected) {
-            MaterialTheme.colorScheme.primaryContainer
-        } else {
-            MaterialTheme.colorScheme.surfaceContainerHighest
+        targetValue = when {
+            isDemoMode -> MaterialTheme.colorScheme.tertiaryContainer
+            isConnected -> MaterialTheme.colorScheme.primaryContainer
+            else -> MaterialTheme.colorScheme.surfaceContainerHighest
         },
         label = "statusBg"
     )
     val contentColor by animateColorAsState(
-        targetValue = if (isConnected) {
-            MaterialTheme.colorScheme.onPrimaryContainer
-        } else {
-            MaterialTheme.colorScheme.onSurfaceVariant
+        targetValue = when {
+            isDemoMode -> MaterialTheme.colorScheme.onTertiaryContainer
+            isConnected -> MaterialTheme.colorScheme.onPrimaryContainer
+            else -> MaterialTheme.colorScheme.onSurfaceVariant
         },
         label = "statusFg"
     )
@@ -902,7 +1070,10 @@ private fun ConnectionStatusPill(
                     modifier = Modifier
                         .size(8.dp)
                         .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primary)
+                        .background(
+                            if (isDemoMode) MaterialTheme.colorScheme.tertiary
+                            else MaterialTheme.colorScheme.primary
+                        )
                 )
             } else {
                 LoadingIndicator(
@@ -911,7 +1082,11 @@ private fun ConnectionStatusPill(
                 )
             }
             Text(
-                text = if (isConnected) LocalAppStrings.current.statusConnected else LocalAppStrings.current.statusSearching,
+                text = when {
+                    isDemoMode -> s.statusDemo
+                    isConnected -> s.statusConnected
+                    else -> s.statusSearching
+                },
                 style = MaterialTheme.typography.labelMedium,
                 color = contentColor
             )
@@ -923,7 +1098,7 @@ private fun ConnectionStatusPill(
 @Composable
 private fun PodBatteryCard(
     title: String,
-    model: AirPodsModel,
+    modelName: String,
     isLeft: Boolean,
     level: Int?,
     isCharging: Boolean,
@@ -968,9 +1143,9 @@ private fun PodBatteryCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.Top
             ) {
-                AirPodIcon(
-                    model = model,
+                BudIcon(
                     isLeft = isLeft,
+                    modelName = modelName,
                     size = 48.dp
                 )
                 if (isCharging) {
@@ -1034,7 +1209,7 @@ private fun PodBatteryCard(
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun CaseBatteryPillCard(
-    model: AirPodsModel,
+    modelName: String,
     level: Int?,
     isCharging: Boolean
 ) {
@@ -1061,8 +1236,8 @@ private fun CaseBatteryPillCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            AirPodsCaseIcon(
-                model = model,
+            BudsCaseIcon(
+                modelName = modelName,
                 size = 52.dp
             )
             Column(
@@ -1174,6 +1349,151 @@ private fun ExpressiveSettingCard(
 }
 
 @Composable
+private fun ExpressiveNavigationCard(
+    shape: Shape,
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    valueText: String?,
+    onClick: () -> Unit
+) {
+    Surface(
+        shape = shape,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .clickable(onClick = onClick)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(42.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.secondaryContainer),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            Spacer(modifier = Modifier.width(14.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(text = title, style = MaterialTheme.typography.titleSmall)
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (valueText != null) {
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = valueText,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+            Spacer(modifier = Modifier.width(4.dp))
+            Icon(
+                imageVector = Icons.Rounded.ChevronRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun GestureSlotCard(
+    shape: Shape,
+    title: String,
+    actionLabel: String,
+    onClick: () -> Unit
+) {
+    Surface(
+        shape = shape,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .clickable(onClick = onClick)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp, vertical = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = actionLabel,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+            Icon(
+                imageVector = Icons.Rounded.ChevronRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun InfoRowCard(
+    shape: Shape,
+    label: String,
+    value: String
+) {
+    Surface(
+        shape = shape,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp, vertical = 14.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                text = value,
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    fontFamily = FontFamily.Monospace
+                ),
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        }
+    }
+}
+
+@Composable
 private fun PermissionCard(
     icon: ImageVector,
     title: String,
@@ -1218,17 +1538,11 @@ private fun PermissionCard(
     }
 }
 
-@OptIn(
-    ExperimentalMaterial3Api::class,
-    ExperimentalMaterial3ExpressiveApi::class,
-    ExperimentalLayoutApi::class
-)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun DeveloperConsoleSheet(
-    state: AirPodsState,
-    previewModelOverride: AirPodsModel?,
-    onPreviewModelChange: (AirPodsModel?) -> Unit,
-    onReconnect: () -> Unit,
+private fun DualConnectionSheet(
+    state: BudsState,
+    onEnabledChange: (Boolean) -> Unit,
     onDismiss: () -> Unit
 ) {
     val s = LocalAppStrings.current
@@ -1242,6 +1556,370 @@ private fun DeveloperConsoleSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Text(
+                text = s.dualConnectionTitle,
+                style = MaterialTheme.typography.titleLarge
+            )
+            Text(
+                text = s.dualConnectionSheetDesc,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            ExpressiveSettingCard(
+                shape = RoundedCornerShape(24.dp),
+                icon = Icons.Rounded.Devices,
+                title = s.dualConnectionTitle,
+                subtitle = if (state.dualConnectionEnabled) s.enabledLabel else s.disabledLabel,
+                checked = state.dualConnectionEnabled,
+                onCheckedChange = onEnabledChange
+            )
+
+            Text(
+                text = s.connectedDevicesLabel,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(top = 4.dp, start = 4.dp)
+            )
+            if (state.connectedDevices.isEmpty()) {
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = s.noConnectedDevices,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(16.dp)
+                    )
+                }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    state.connectedDevices.forEachIndexed { idx, deviceName ->
+                        InfoRowCard(
+                            shape = groupedShape(idx, state.connectedDevices.size),
+                            label = deviceName,
+                            value = s.statusConnected
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SpatialAudioSheet(
+    selectedMode: SpatialAudioMode,
+    onSelectMode: (SpatialAudioMode) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val s = LocalAppStrings.current
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                text = s.spatialAudioTitle,
+                style = MaterialTheme.typography.titleLarge
+            )
+            Text(
+                text = s.spatialAudioSubtitle,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                SpatialAudioMode.entries.forEachIndexed { index, mode ->
+                    val isSelected = selectedMode == mode
+                    val shape = groupedShape(index, SpatialAudioMode.entries.size)
+                    Surface(
+                        shape = shape,
+                        color = if (isSelected) {
+                            MaterialTheme.colorScheme.primaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerHighest
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(shape)
+                            .clickable { onSelectMode(mode) }
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 18.dp, vertical = 16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = s.spatialLabel(mode),
+                                style = MaterialTheme.typography.titleSmall,
+                                color = if (isSelected) {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                }
+                            )
+                            if (isSelected) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Check,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun EqualizerSheet(
+    preset: EqPreset,
+    bands: List<Int>,
+    onPresetChange: (EqPreset) -> Unit,
+    onBandChange: (Int, Int) -> Unit,
+    onReset: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val s = LocalAppStrings.current
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = s.eqTitle,
+                    style = MaterialTheme.typography.titleLarge
+                )
+                TextButton(onClick = onReset) {
+                    Text(s.eqReset)
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)
+            ) {
+                EqPreset.entries.forEachIndexed { index, eqPreset ->
+                    val isSelected = preset == eqPreset
+                    ToggleButton(
+                        checked = isSelected,
+                        onCheckedChange = { onPresetChange(eqPreset) },
+                        shapes = when (index) {
+                            0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                            EqPreset.entries.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                            else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+                        },
+                        colors = ToggleButtonDefaults.tonalToggleButtonColors(),
+                        contentPadding = PaddingValues(vertical = 10.dp, horizontal = 4.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(
+                            text = s.eqPresetLabel(eqPreset),
+                            style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+
+            Text(
+                text = s.eqCustomHint,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            Surface(
+                shape = RoundedCornerShape(24.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    EqPreset.BAND_LABELS.forEachIndexed { index, freq ->
+                        val gain = bands.getOrElse(index) { 0 }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text(
+                                text = freq,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontFamily = FontFamily.Monospace,
+                                modifier = Modifier.width(62.dp)
+                            )
+                            Slider(
+                                value = gain.toFloat(),
+                                onValueChange = { onBandChange(index, it.roundToInt()) },
+                                valueRange = EqPreset.MIN_DB.toFloat()..EqPreset.MAX_DB.toFloat(),
+                                steps = EqPreset.MAX_DB - EqPreset.MIN_DB - 1,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                text = if (gain > 0) "+$gain" else "$gain",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontFamily = FontFamily.Monospace,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.width(26.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun GestureActionSheet(
+    isLeft: Boolean,
+    slot: GestureSlot,
+    selectedAction: GestureAction,
+    onSelectAction: (GestureAction) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val s = LocalAppStrings.current
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val actions = remember(slot) { GestureAction.availableFor(slot) }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Column {
+                Text(
+                    text = s.gestureSlotLabel(slot),
+                    style = MaterialTheme.typography.titleLarge
+                )
+                Text(
+                    text = if (isLeft) s.left else s.right,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                actions.forEachIndexed { index, action ->
+                    val isSelected = selectedAction == action
+                    val shape = groupedShape(index, actions.size)
+                    Surface(
+                        shape = shape,
+                        color = if (isSelected) {
+                            MaterialTheme.colorScheme.primaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerHighest
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(shape)
+                            .clickable { onSelectAction(action) }
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 18.dp, vertical = 15.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = s.gestureActionLabel(action),
+                                style = MaterialTheme.typography.titleSmall,
+                                color = if (isSelected) {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (isSelected) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Check,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(
+    ExperimentalMaterial3Api::class,
+    ExperimentalMaterial3ExpressiveApi::class
+)
+@Composable
+private fun DeveloperConsoleSheet(
+    state: BudsState,
+    onDemoModeChange: (Boolean) -> Unit,
+    onLanguageChange: (AppLanguage) -> Unit,
+    onReconnect: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val s = LocalAppStrings.current
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val consoleContext = LocalContext.current
+    var logsCopied by remember { mutableStateOf(false) }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -1268,6 +1946,7 @@ private fun DeveloperConsoleSheet(
                 }
             }
 
+            // Connection diagnostics summary
             Surface(
                 shape = RoundedCornerShape(20.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerHighest,
@@ -1278,29 +1957,27 @@ private fun DeveloperConsoleSheet(
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     val sourceLabel = when (state.connectionSource) {
-                        ConnectionSource.AAP_L2CAP -> "AAP L2CAP (1%)"
-                        ConnectionSource.BLE_ADVERTISEMENT -> "BLE (10%)"
+                        ConnectionSource.SPP_RFCOMM -> "SPP RFCOMM"
+                        ConnectionSource.ANDROID_METADATA -> "Android BT Metadata"
+                        ConnectionSource.DEMO_PREVIEW -> "Demo Preview"
                         ConnectionSource.DISCONNECTED -> s.channelDisconnected
                     }
                     Text(
-                        text = "${s.channelLabel}: $sourceLabel · ${state.aapStatusText}",
+                        text = "${s.channelLabel}: $sourceLabel · ${state.protocolStatusText}",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.primary
                     )
-                    val hwSuffix = state.hardwareModelNumber?.let { " ($it)" }.orEmpty()
                     val fwSuffix = state.firmwareVersion?.let { " · FW $it" }.orEmpty()
                     Text(
-                        text = "${s.addressLabel}: ${state.deviceAddress ?: "—"} · ${s.modelLabel}: ${state.modelLabel}$hwSuffix$fwSuffix",
+                        text = "${s.addressLabel}: ${state.deviceAddress ?: "—"} · ${s.modelLabel}: ${state.modelName}$fwSuffix",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    if (state.supportsNoiseControl) {
-                        Text(
-                            text = "${s.noiseLabel}: ${s.listeningLabel(state.listeningMode)}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
+                    Text(
+                        text = "${s.noiseLabel}: ${s.noiseLabel(state.noiseControlMode)} · ${state.codecLabel}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
                     Text(
                         text = "L=${state.leftBattery ?: "-"}% (${state.leftPlacement}) · R=${state.rightBattery ?: "-"}% (${state.rightPlacement}) · C=${state.caseBattery ?: "-"}%",
                         style = MaterialTheme.typography.bodySmall,
@@ -1310,7 +1987,17 @@ private fun DeveloperConsoleSheet(
                 }
             }
 
-            // Language override selector (Auto follows system language)
+            // Local demo/preview mode toggle for OnePlus Buds 4
+            ExpressiveSettingCard(
+                shape = RoundedCornerShape(20.dp),
+                icon = Icons.Rounded.Headphones,
+                title = s.demoModeTitle,
+                subtitle = s.demoModeSubtitle,
+                checked = state.isDemoMode,
+                onCheckedChange = onDemoModeChange
+            )
+
+            // Language override selector
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
                     text = s.languageLabel,
@@ -1325,7 +2012,7 @@ private fun DeveloperConsoleSheet(
                     AppLanguage.entries.forEachIndexed { index, lang ->
                         ToggleButton(
                             checked = currentLang == lang,
-                            onCheckedChange = { AirPodsRepository.setAppLanguage(lang) },
+                            onCheckedChange = { onLanguageChange(lang) },
                             shapes = when (index) {
                                 0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
                                 AppLanguage.entries.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
@@ -1347,53 +2034,49 @@ private fun DeveloperConsoleSheet(
                 }
             }
 
-            // UI preview switcher for ALL AirPods models (local only — does not send Bluetooth commands)
+            // Discovered SDP UUIDs section
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
-                    text = s.previewModelsLabel,
+                    text = "${s.sdpUuidsLabel} (${state.sdpUuids.size})",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                val options: List<Pair<String, AirPodsModel?>> = listOf(
-                    s.previewReal to null,
-                    "1" to AirPodsModel.AIRPODS_1,
-                    "2" to AirPodsModel.AIRPODS_2,
-                    "3" to AirPodsModel.AIRPODS_3,
-                    "4" to AirPodsModel.AIRPODS_4,
-                    "4 ANC" to AirPodsModel.AIRPODS_4_ANC,
-                    "5" to AirPodsModel.AIRPODS_5,
-                    "5 Wireless" to AirPodsModel.AIRPODS_5_ANC,
-                    "Pro 1" to AirPodsModel.AIRPODS_PRO_1,
-                    "Pro 2" to AirPodsModel.AIRPODS_PRO_2_LIGHTNING,
-                    "Pro 2 C" to AirPodsModel.AIRPODS_PRO_2_USBC,
-                    "Pro 3" to AirPodsModel.AIRPODS_PRO_3
-                )
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp, max = 140.dp)
                 ) {
-                    options.forEach { (label, model) ->
-                        val isSelected = previewModelOverride == model
-                        ToggleButton(
-                            checked = isSelected,
-                            onCheckedChange = { onPreviewModelChange(model) },
-                            colors = ToggleButtonDefaults.tonalToggleButtonColors(),
-                            contentPadding = PaddingValues(vertical = 6.dp, horizontal = 12.dp)
-                        ) {
+                    Column(
+                        modifier = Modifier
+                            .verticalScroll(rememberScrollState())
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        if (state.sdpUuids.isEmpty()) {
                             Text(
-                                text = label,
-                                style = MaterialTheme.typography.labelSmall,
-                                maxLines = 1
+                                text = s.noSdpUuids,
+                                fontSize = 11.sp,
+                                fontFamily = FontFamily.Monospace,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                        } else {
+                            state.sdpUuids.forEach { uuid ->
+                                Text(
+                                    text = uuid,
+                                    fontSize = 11.sp,
+                                    lineHeight = 14.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
                         }
                     }
                 }
             }
 
-            // Bug report hint + one-tap Copy Logs & GitHub Issues
-            val consoleContext = LocalContext.current
-            var logsCopied by remember { mutableStateOf(false) }
+            // Hint + Copy Logs button (no external GitHub Issues link)
             Surface(
                 shape = RoundedCornerShape(20.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerHighest,
@@ -1404,81 +2087,52 @@ private fun DeveloperConsoleSheet(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        text = s.consoleBugHint,
+                        text = s.consoleHint,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    FilledTonalButton(
+                        onClick = {
+                            val header = buildString {
+                                appendLine("MaterialBuds v1.0.0")
+                                appendLine("Device: ${state.deviceName} (${state.deviceAddress ?: "?"})")
+                                appendLine("FW: ${state.firmwareVersion ?: "?"}")
+                                appendLine("Channel: ${state.connectionSource} (${state.protocolStatusText})")
+                                if (state.sdpUuids.isNotEmpty()) {
+                                    appendLine("SDP UUIDs:")
+                                    state.sdpUuids.forEach { appendLine("  $it") }
+                                }
+                                appendLine("---")
+                            }
+                            val payload = header + state.debugLogs.joinToString("\n")
+                            val cm = consoleContext.getSystemService(ClipboardManager::class.java)
+                            cm?.setPrimaryClip(ClipData.newPlainText("MaterialBuds logs", payload))
+                            logsCopied = true
+                        },
+                        shape = CircleShape,
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        FilledTonalButton(
-                            onClick = {
-                                val header = buildString {
-                                    appendLine("MaterialPods v1.0.0")
-                                    appendLine("Model: ${state.modelLabel} (${state.hardwareModelNumber ?: "?"})")
-                                    appendLine("FW: ${state.firmwareVersion ?: "?"}")
-                                    appendLine("Channel: ${state.connectionSource} (${state.aapStatusText})")
-                                    appendLine("---")
-                                }
-                                val payload = header + state.debugLogs.joinToString("\n")
-                                val cm = consoleContext.getSystemService(ClipboardManager::class.java)
-                                cm?.setPrimaryClip(ClipData.newPlainText("MaterialPods logs", payload))
-                                logsCopied = true
-                            },
-                            shape = CircleShape,
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(
-                                imageVector = if (logsCopied) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = if (logsCopied) s.logsCopied else s.copyLogs,
-                                style = MaterialTheme.typography.labelSmall,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        FilledTonalButton(
-                            onClick = {
-                                runCatching {
-                                    consoleContext.startActivity(
-                                        Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/numlock14/MaterialPods/issues"))
-                                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                    )
-                                }
-                            },
-                            shape = CircleShape,
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = s.openIssues,
-                                style = MaterialTheme.typography.labelSmall,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
+                        Icon(
+                            imageVector = if (logsCopied) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = if (logsCopied) s.logsCopied else s.copyLogs,
+                            style = MaterialTheme.typography.labelLarge
+                        )
                     }
                 }
             }
 
+            // Logs output
             Surface(
                 shape = RoundedCornerShape(20.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerLowest,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 140.dp, max = 260.dp)
+                    .heightIn(min = 140.dp, max = 240.dp)
             ) {
                 Column(
                     modifier = Modifier
@@ -1511,12 +2165,12 @@ private fun DeveloperConsoleSheet(
 }
 
 @Composable
-private fun RenameAirPodsDialog(
+private fun RenameBudsDialog(
     currentName: String,
     onDismiss: () -> Unit,
     onConfirm: (String) -> Unit
 ) {
-    val maxLen = AapProtocol.MAX_DEVICE_NAME_LENGTH
+    val maxLen = BudsState.MAX_DEVICE_NAME_LENGTH
     var text by remember { mutableStateOf(currentName.take(maxLen)) }
     val s = LocalAppStrings.current
     AlertDialog(
@@ -1547,144 +2201,4 @@ private fun RenameAirPodsDialog(
             }
         }
     )
-}
-
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-private fun HeadGestureTestSheet(
-    state: AirPodsState,
-    onActiveChange: (Boolean) -> Unit,
-    onDismiss: () -> Unit
-) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-
-    DisposableEffect(Unit) {
-        onActiveChange(true)
-        onDispose {
-            onActiveChange(false)
-        }
-    }
-
-    val animatedPitch by animateFloatAsState(
-        targetValue = state.headPitchDeg,
-        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
-        label = "headPitch"
-    )
-    val animatedYaw by animateFloatAsState(
-        targetValue = state.headYawDeg,
-        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
-        label = "headYaw"
-    )
-
-    val gridColor = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.16f)
-    val dotColor = MaterialTheme.colorScheme.primary
-
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 24.dp)
-                .padding(bottom = 28.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            val s = LocalAppStrings.current
-            Text(
-                text = s.headTestTitle,
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.primaryContainer,
-                modifier = Modifier.size(144.dp)
-            ) {
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    val cx = size.width / 2f
-                    val cy = size.height / 2f
-                    val maxRadius = size.minDimension * 0.36f
-
-                    drawLine(
-                        color = gridColor,
-                        start = Offset(cx - maxRadius, cy),
-                        end = Offset(cx + maxRadius, cy),
-                        strokeWidth = 2.dp.toPx()
-                    )
-                    drawLine(
-                        color = gridColor,
-                        start = Offset(cx, cy - maxRadius),
-                        end = Offset(cx, cy + maxRadius),
-                        strokeWidth = 2.dp.toPx()
-                    )
-
-                    val dx = (animatedYaw / 35f).coerceIn(-1f, 1f) * maxRadius
-                    val dy = (animatedPitch / 35f).coerceIn(-1f, 1f) * maxRadius
-
-                    drawCircle(
-                        color = dotColor.copy(alpha = 0.22f),
-                        radius = 20.dp.toPx(),
-                        center = Offset(cx + dx, cy + dy)
-                    )
-                    drawCircle(
-                        color = dotColor,
-                        radius = 10.dp.toPx(),
-                        center = Offset(cx + dx, cy + dy)
-                    )
-                }
-            }
-
-            val badgeText = s.headGestureBadge(state.lastHeadGesture, state.isConnected)
-            val badgeContainer = when (state.lastHeadGesture) {
-                HeadGesture.NOD_ACCEPT -> MaterialTheme.colorScheme.primaryContainer
-                HeadGesture.SHAKE_REJECT -> MaterialTheme.colorScheme.errorContainer
-                HeadGesture.NONE -> MaterialTheme.colorScheme.surfaceContainerHighest
-            }
-            val badgeContent = when (state.lastHeadGesture) {
-                HeadGesture.NOD_ACCEPT -> MaterialTheme.colorScheme.onPrimaryContainer
-                HeadGesture.SHAKE_REJECT -> MaterialTheme.colorScheme.onErrorContainer
-                HeadGesture.NONE -> MaterialTheme.colorScheme.onSurfaceVariant
-            }
-
-            Surface(
-                shape = CircleShape,
-                color = badgeContainer
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    if (state.lastHeadGesture != HeadGesture.NONE) {
-                        Icon(
-                            imageVector = if (state.lastHeadGesture == HeadGesture.NOD_ACCEPT) {
-                                Icons.Rounded.Check
-                            } else {
-                                Icons.Rounded.Close
-                            },
-                            contentDescription = null,
-                            tint = badgeContent,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                    Text(
-                        text = badgeText,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = badgeContent
-                    )
-                }
-            }
-
-            Text(
-                text = s.headHint,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-    }
 }

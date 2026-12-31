@@ -58,7 +58,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import com.pixelpods.app.protocol.AirPodsState
+import com.pixelpods.app.protocol.BudsState
 import com.pixelpods.app.ui.i18n.LocalAppStrings
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -70,12 +70,12 @@ import kotlin.math.roundToInt
  * - Left-aligned device title + circular close button
  * - 3 battery cards in a row (Left | Right | Case) with original studio PNG icons
  *   and straight/wavy progress bars (wavy only while charging)
- * - Full-width Dynamic Color pill button to open PixelPods
+ * - Full-width Dynamic Color pill button to open MaterialBuds
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun FastPairHalfSheet(
-    state: AirPodsState,
+    state: BudsState,
     autoDismissMs: Long = 6500L,
     onDismiss: () -> Unit,
     onOpenApp: () -> Unit
@@ -189,7 +189,7 @@ fun FastPairHalfSheet(
 
                     Spacer(modifier = Modifier.height(12.dp))
 
-                    // Header: left-aligned AirPods title + circular close button
+                    // Header: left-aligned device title + circular close button
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -247,7 +247,7 @@ fun FastPairHalfSheet(
                             level = state.leftBattery,
                             isCharging = state.leftCharging,
                             isCase = false,
-                            icon = { AirPodIcon(model = state.model, isLeft = true, size = 44.dp) },
+                            icon = { BudIcon(isLeft = true, modelName = state.modelName, size = 44.dp) },
                             modifier = Modifier.weight(1f)
                         )
                         PopupBatteryCard(
@@ -255,7 +255,7 @@ fun FastPairHalfSheet(
                             level = state.rightBattery,
                             isCharging = state.rightCharging,
                             isCase = false,
-                            icon = { AirPodIcon(model = state.model, isLeft = false, size = 44.dp) },
+                            icon = { BudIcon(isLeft = false, modelName = state.modelName, size = 44.dp) },
                             modifier = Modifier.weight(1f)
                         )
                         PopupBatteryCard(
@@ -263,7 +263,7 @@ fun FastPairHalfSheet(
                             level = state.caseBattery,
                             isCharging = state.caseCharging,
                             isCase = true,
-                            icon = { AirPodsCaseIcon(model = state.model, size = 44.dp) },
+                            icon = { BudsCaseIcon(modelName = state.modelName, size = 44.dp) },
                             modifier = Modifier.weight(1f)
                         )
                     }

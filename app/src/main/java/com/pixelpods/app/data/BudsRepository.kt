@@ -1,0 +1,1111 @@
+package com.pixelpods.app.data
+
+import android.annotation.SuppressLint
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothManager
+import android.bluetooth.BluetoothProfile
+import android.content.Context
+import android.content.Intent
+import android.content.SharedPreferences
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioManager
+import android.media.AudioTrack
+import android.os.SystemClock
+import android.view.KeyEvent
+import com.pixelpods.app.PopupActivity
+import com.pixelpods.app.protocol.BudsState
+import com.pixelpods.app.protocol.ConnectionSource
+import com.pixelpods.app.protocol.EqPreset
+import com.pixelpods.app.protocol.FindChannel
+import com.pixelpods.app.protocol.GestureAction
+import com.pixelpods.app.protocol.GestureConfig
+import com.pixelpods.app.protocol.GestureSlot
+import com.pixelpods.app.protocol.NoiseControlMode
+import com.pixelpods.app.protocol.OnePlusBluetoothClient
+import com.pixelpods.app.protocol.OnePlusEvent
+import com.pixelpods.app.protocol.OnePlusProtocol
+import com.pixelpods.app.protocol.PodPlacement
+import com.pixelpods.app.protocol.SpatialAudioMode
+import com.pixelpods.app.tile.BudsTileService
+import com.pixelpods.app.ui.i18n.AppLanguage
+import com.pixelpods.app.ui.overlay.FastPairOverlayManager
+import com.pixelpods.app.widget.BudsWidget
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlin.math.PI
+import kotlin.math.sin
+
+object BudsRepository {
+    private const val PREFS_NAME = "materialbuds_prefs"
+    private const val KEY_AUTO_PAUSE = "auto_pause"
+    private const val KEY_POPUP = "popup_enabled"
+    private const val KEY_NOTIFICATION = "notification_enabled"
+    private const val KEY_LAST_CASE_BATTERY = "last_case_battery"
+    private const val KEY_LAST_LEFT_BATTERY = "last_left_battery"
+    private const val KEY_LAST_RIGHT_BATTERY = "last_right_battery"
+    private const val KEY_LAST_UPDATED_MS = "last_updated_ms"
+    private const val KEY_LAST_DEVICE_NAME = "last_device_name"
+    private const val KEY_APP_LANGUAGE = "app_language"
+    private const val KEY_NOISE_MODE = "noise_mode"
+    private const val KEY_DUAL_CONNECTION = "dual_connection"
+    private const val KEY_HI_RES = "hi_res_enabled"
+    private const val KEY_SPATIAL_MODE = "spatial_audio_mode"
+    private const val KEY_EQ_PRESET = "eq_preset"
+    private const val KEY_EQ_CUSTOM_BANDS = "eq_custom_bands"
+    private const val KEY_GOLDEN_SOUND = "golden_sound_enabled"
+    private const val KEY_GAME_MODE = "game_mode_enabled"
+    private const val KEY_DEMO_MODE = "demo_mode_enabled"
+
+    private const val MAX_DEBUG_LOGS = 120
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    private lateinit var appContext: Context
+    private lateinit var prefs: SharedPreferences
+    private var initialized = false
+
+    private val _state = MutableStateFlow(BudsState())
+    val state: StateFlow<BudsState> = _state.asStateFlow()
+
+    private val _demoModeEnabled = MutableStateFlow(false)
+    val demoModeEnabled: StateFlow<Boolean> = _demoModeEnabled.asStateFlow()
+
+    private var btClient: OnePlusBluetoothClient? = null
+    private var pausedByUs: Boolean = false
+    private var lastPopupTimeMs: Long = 0L
+    private var findSoundJob: Job? = null
+    private var widgetRefreshJob: Job? = null
+
+    @Volatile
+    private var activeFindTrack: AudioTrack? = null
+    @Volatile
+    private var findActive: Boolean = false
+    @Volatile
+    private var findToken: Long = 0L
+    @Volatile
+    private var savedMediaVolume: Int? = null
+
+    private val timeFormat = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
+
+    fun init(context: Context) {
+        if (initialized) return
+        appContext = context.applicationContext
+        prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+        val savedCase = prefs.getInt(KEY_LAST_CASE_BATTERY, -1).takeIf { it in 0..100 }
+        val savedLeft = prefs.getInt(KEY_LAST_LEFT_BATTERY, -1).takeIf { it in 0..100 }
+        val savedRight = prefs.getInt(KEY_LAST_RIGHT_BATTERY, -1).takeIf { it in 0..100 }
+        val savedUpdatedMs = prefs.getLong(KEY_LAST_UPDATED_MS, 0L)
+        val savedName = prefs.getString(KEY_LAST_DEVICE_NAME, null)?.takeIf { it.isNotBlank() }
+        val savedNoise = enumByNameOrDefault(prefs.getString(KEY_NOISE_MODE, null), NoiseControlMode.ANC)
+        val savedSpatial = enumByNameOrDefault(prefs.getString(KEY_SPATIAL_MODE, null), SpatialAudioMode.OFF)
+        val savedEqPreset = enumByNameOrDefault(prefs.getString(KEY_EQ_PRESET, null), EqPreset.BALANCED)
+        val savedEqBands = parseEqBands(prefs.getString(KEY_EQ_CUSTOM_BANDS, null))
+        val savedDemo = prefs.getBoolean(KEY_DEMO_MODE, false)
+
+        _demoModeEnabled.value = savedDemo
+
+        _state.update {
+            it.copy(
+                deviceName = savedName ?: BudsState.DEFAULT_DEVICE_NAME,
+                modelName = BudsState.DEFAULT_DEVICE_NAME,
+                leftBattery = savedLeft,
+                rightBattery = savedRight,
+                caseBattery = savedCase,
+                lastUpdatedMs = savedUpdatedMs,
+                noiseControlMode = savedNoise,
+                dualConnectionEnabled = prefs.getBoolean(KEY_DUAL_CONNECTION, false),
+                hiResEnabled = prefs.getBoolean(KEY_HI_RES, false),
+                onePlus3dAudioEnabled = savedSpatial != SpatialAudioMode.OFF,
+                spatialAudioMode = savedSpatial,
+                eqPreset = savedEqPreset,
+                customEqBands = savedEqBands,
+                goldenSoundEnabled = prefs.getBoolean(KEY_GOLDEN_SOUND, false),
+                gameModeEnabled = prefs.getBoolean(KEY_GAME_MODE, false),
+                leftGestures = loadGestureConfig(isLeft = true),
+                rightGestures = loadGestureConfig(isLeft = false),
+                autoPauseEnabled = prefs.getBoolean(KEY_AUTO_PAUSE, true),
+                popupEnabled = prefs.getBoolean(KEY_POPUP, true),
+                notificationEnabled = prefs.getBoolean(KEY_NOTIFICATION, true),
+                languageOverride = prefs.getString(KEY_APP_LANGUAGE, null),
+                isDemoMode = savedDemo
+            )
+        }
+
+        if (savedDemo) {
+            applyDemoSnapshot()
+        }
+
+        btClient = OnePlusBluetoothClient(
+            scope = scope,
+            onConnected = { uuid, method ->
+                _state.update {
+                    it.copy(
+                        isConnected = true,
+                        connectionSource = ConnectionSource.SPP_RFCOMM,
+                        protocolStatusText = "$method (${uuid.take(8)}…)",
+                        lastUpdatedMs = System.currentTimeMillis()
+                    )
+                }
+                notifyExternalSurfaces()
+            },
+            onDisconnected = { reason ->
+                val bonded = findConnectedOrBondedBuds()
+                val btStillConnected = bonded?.let { isDeviceConnected(it) } == true
+                _state.update { current ->
+                    if (current.isDemoMode) return@update current
+                    val nextConnected = btStillConnected
+                    val nextSource = if (btStillConnected) ConnectionSource.ANDROID_METADATA else ConnectionSource.DISCONNECTED
+                    if (!nextConnected) {
+                        stopFindSound()
+                    }
+                    current.copy(
+                        isConnected = nextConnected,
+                        connectionSource = nextSource,
+                        leftCharging = if (nextConnected) current.leftCharging else false,
+                        rightCharging = if (nextConnected) current.rightCharging else false,
+                        caseCharging = if (nextConnected) current.caseCharging else false,
+                        leftPlacement = if (nextConnected) current.leftPlacement else PodPlacement.UNKNOWN,
+                        rightPlacement = if (nextConnected) current.rightPlacement else PodPlacement.UNKNOWN,
+                        protocolStatusText = reason
+                    )
+                }
+                notifyExternalSurfaces()
+            },
+            onSdpUuidsDiscovered = { uuids ->
+                _state.update { it.copy(sdpUuids = uuids) }
+            },
+            onEvent = ::handleProtocolEvent,
+            onLog = ::appendLog
+        )
+
+        initialized = true
+    }
+
+    fun currentDisplayState(): BudsState = _state.value
+
+    fun setDemoModeEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_DEMO_MODE, enabled).apply()
+        _demoModeEnabled.value = enabled
+        if (enabled) {
+            applyDemoSnapshot()
+            appendLog("Демо-режим OnePlus Buds 4 включён (локальное превью)")
+        } else {
+            stopFindSound()
+            val savedCase = prefs.getInt(KEY_LAST_CASE_BATTERY, -1).takeIf { it in 0..100 }
+            val savedLeft = prefs.getInt(KEY_LAST_LEFT_BATTERY, -1).takeIf { it in 0..100 }
+            val savedRight = prefs.getInt(KEY_LAST_RIGHT_BATTERY, -1).takeIf { it in 0..100 }
+            _state.update {
+                it.copy(
+                    isDemoMode = false,
+                    isConnected = btClient?.isConnected == true,
+                    connectionSource = if (btClient?.isConnected == true) ConnectionSource.SPP_RFCOMM else ConnectionSource.DISCONNECTED,
+                    firmwareVersion = null,
+                    connectedDevices = emptyList(),
+                    leftBattery = savedLeft,
+                    rightBattery = savedRight,
+                    caseBattery = savedCase,
+                    leftCharging = false,
+                    rightCharging = false,
+                    caseCharging = false,
+                    leftPlacement = PodPlacement.UNKNOWN,
+                    rightPlacement = PodPlacement.UNKNOWN,
+                    protocolStatusText = if (btClient?.isConnected == true) "RFCOMM" else "Ожидание подключения"
+                )
+            }
+            appendLog("Демо-режим выключен")
+            ensureConnectedIfBonded()
+        }
+        notifyExternalSurfaces()
+    }
+
+    private fun applyDemoSnapshot() {
+        _state.update { current ->
+            current.copy(
+                isDemoMode = true,
+                isConnected = true,
+                connectionSource = ConnectionSource.DEMO_PREVIEW,
+                deviceAddress = "AA:BB:CC:13:81:05",
+                modelName = BudsState.DEFAULT_DEVICE_NAME,
+                firmwareVersion = BudsState.DEMO_FIRMWARE_VERSION,
+                leftBattery = 92,
+                rightBattery = 88,
+                caseBattery = 65,
+                leftCharging = false,
+                rightCharging = false,
+                caseCharging = true,
+                leftPlacement = PodPlacement.IN_EAR,
+                rightPlacement = PodPlacement.IN_EAR,
+                connectedDevices = if (current.dualConnectionEnabled) {
+                    listOf("Pixel 9 Pro", "Laptop")
+                } else {
+                    listOf("Pixel 9 Pro")
+                },
+                protocolStatusText = "Demo preview (локально)",
+                lastUpdatedMs = System.currentTimeMillis()
+            )
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    fun startMonitoring() {
+        if (!initialized) return
+        if (_state.value.isDemoMode) {
+            appendLog("Запуск в демо-режиме OnePlus Buds 4")
+            return
+        }
+        val buds = findConnectedOrBondedBuds()
+        if (buds != null) {
+            appendLog("Найдены наушники: ${buds.name ?: buds.address}")
+            val savedName = prefs.getString(KEY_LAST_DEVICE_NAME, null)?.takeIf { it.isNotBlank() }
+            val uuids = OnePlusBluetoothClient.listDeviceUuids(buds)
+            _state.update {
+                it.copy(
+                    deviceName = savedName ?: buds.name ?: BudsState.DEFAULT_DEVICE_NAME,
+                    deviceAddress = buds.address,
+                    sdpUuids = uuids
+                )
+            }
+            if (isDeviceConnected(buds)) {
+                applyStandardBatteryFallback(buds)
+                btClient?.connect(buds)
+            } else {
+                appendLog("OnePlus Buds 4 сопряжены, ожидание подключения")
+            }
+        } else {
+            appendLog("Сопряжённые OnePlus Buds 4 не найдены")
+        }
+    }
+
+    fun stopMonitoring() {
+        btClient?.disconnect(notify = false)
+        stopFindSound()
+    }
+
+    @SuppressLint("MissingPermission")
+    fun onBluetoothDeviceConnected(device: BluetoothDevice) {
+        if (!OnePlusBluetoothClient.isOnePlusBudsDevice(device)) return
+        appendLog("Bluetooth подключён: ${device.name ?: device.address}")
+        val savedName = prefs.getString(KEY_LAST_DEVICE_NAME, null)?.takeIf { it.isNotBlank() }
+        val uuids = OnePlusBluetoothClient.listDeviceUuids(device)
+        _state.update {
+            it.copy(
+                deviceName = savedName ?: device.name ?: BudsState.DEFAULT_DEVICE_NAME,
+                deviceAddress = device.address,
+                sdpUuids = uuids,
+                isConnected = true,
+                connectionSource = if (it.isDemoMode) ConnectionSource.DEMO_PREVIEW else ConnectionSource.ANDROID_METADATA,
+                lastUpdatedMs = System.currentTimeMillis()
+            )
+        }
+        applyStandardBatteryFallback(device)
+        btClient?.connect(device)
+        maybeShowPopup()
+        notifyExternalSurfaces()
+    }
+
+    @SuppressLint("MissingPermission")
+    fun onBluetoothDeviceDisconnected(device: BluetoothDevice) {
+        if (!OnePlusBluetoothClient.isOnePlusBudsDevice(device)) return
+        appendLog("Bluetooth отключён: ${device.name ?: device.address}")
+        btClient?.disconnect(notify = false)
+        stopFindSound()
+        pausedByUs = false
+        if (_state.value.isDemoMode) return
+        _state.update {
+            it.copy(
+                isConnected = false,
+                connectionSource = ConnectionSource.DISCONNECTED,
+                firmwareVersion = null,
+                connectedDevices = emptyList(),
+                leftCharging = false,
+                rightCharging = false,
+                caseCharging = false,
+                leftPlacement = PodPlacement.UNKNOWN,
+                rightPlacement = PodPlacement.UNKNOWN,
+                protocolStatusText = "Отключено"
+            )
+        }
+        notifyExternalSurfaces()
+    }
+
+    @SuppressLint("MissingPermission")
+    fun onBatteryLevelChanged(device: BluetoothDevice, batteryLevel: Int) {
+        if (!OnePlusBluetoothClient.isOnePlusBudsDevice(device)) return
+        if (batteryLevel !in 0..100) return
+        appendLog("BT ACTION_BATTERY_LEVEL_CHANGED: $batteryLevel%")
+        applyStandardBatteryFallback(device, broadcastLevel = batteryLevel)
+    }
+
+    @SuppressLint("MissingPermission")
+    fun reconnectNow() {
+        if (_state.value.isDemoMode) {
+            applyDemoSnapshot()
+            appendLog("Демо-состояние обновлено")
+            notifyExternalSurfaces()
+            return
+        }
+        val device = findConnectedOrBondedBuds()
+        if (device != null) {
+            appendLog("Переподключение к ${device.name ?: device.address}")
+            applyStandardBatteryFallback(device)
+            btClient?.connect(device, force = true)
+        } else {
+            appendLog("OnePlus Buds 4 не найдены среди сопряжённых устройств")
+        }
+    }
+
+    fun disconnectDevice() {
+        stopFindSound()
+        if (_state.value.isDemoMode) {
+            setDemoModeEnabled(false)
+            return
+        }
+        btClient?.disconnect(notify = true)
+        val device = findConnectedOrBondedBuds()
+        if (device != null) {
+            appendLog("RFCOMM отключён для ${device.name ?: device.address} (системное A2DP отключение выполняется в настройках Bluetooth)")
+        }
+        _state.update {
+            it.copy(
+                isConnected = false,
+                connectionSource = ConnectionSource.DISCONNECTED,
+                connectedDevices = emptyList(),
+                protocolStatusText = "Отключено пользователем"
+            )
+        }
+        notifyExternalSurfaces()
+    }
+
+    @SuppressLint("MissingPermission")
+    fun ensureConnectedIfBonded() {
+        if (!initialized || _state.value.isDemoMode) return
+        if (btClient?.isConnected == true) return
+        val device = findConnectedOrBondedBuds() ?: return
+        if (isDeviceConnected(device)) {
+            applyStandardBatteryFallback(device)
+            btClient?.connect(device)
+        }
+    }
+
+    fun setNoiseControlMode(mode: NoiseControlMode) {
+        prefs.edit().putString(KEY_NOISE_MODE, mode.name).apply()
+        _state.update { it.copy(noiseControlMode = mode) }
+        if (!_state.value.isDemoMode) {
+            scope.launch {
+                btClient?.sendPacket(
+                    bytes = OnePlusProtocol.encodeSetNoiseMode(mode),
+                    label = "setNoiseMode($mode)"
+                )
+            }
+        }
+    }
+
+    fun setDualConnectionEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_DUAL_CONNECTION, enabled).apply()
+        _state.update { current ->
+            val updatedDevices = if (current.isDemoMode) {
+                if (enabled) listOf("Pixel 9 Pro", "Laptop") else listOf("Pixel 9 Pro")
+            } else {
+                current.connectedDevices
+            }
+            current.copy(
+                dualConnectionEnabled = enabled,
+                connectedDevices = updatedDevices
+            )
+        }
+        if (!_state.value.isDemoMode) {
+            scope.launch {
+                btClient?.sendPacket(
+                    bytes = OnePlusProtocol.encodeSetDualConnection(enabled),
+                    label = "setDualConnection($enabled)"
+                )
+            }
+        }
+    }
+
+    fun setHiResEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_HI_RES, enabled).apply()
+        _state.update { it.copy(hiResEnabled = enabled) }
+        if (!_state.value.isDemoMode) {
+            scope.launch {
+                btClient?.sendPacket(
+                    bytes = OnePlusProtocol.encodeSetHiRes(enabled),
+                    label = "setHiRes($enabled)"
+                )
+            }
+        }
+    }
+
+    fun setSpatialAudioMode(mode: SpatialAudioMode) {
+        val enabled = mode != SpatialAudioMode.OFF
+        prefs.edit().putString(KEY_SPATIAL_MODE, mode.name).apply()
+        _state.update {
+            it.copy(
+                onePlus3dAudioEnabled = enabled,
+                spatialAudioMode = mode
+            )
+        }
+        if (!_state.value.isDemoMode) {
+            scope.launch {
+                btClient?.sendPacket(
+                    bytes = OnePlusProtocol.encodeSet3dAudio(enabled, mode),
+                    label = "set3dAudio($enabled, $mode)"
+                )
+            }
+        }
+    }
+
+    fun setEqPreset(preset: EqPreset) {
+        prefs.edit().putString(KEY_EQ_PRESET, preset.name).apply()
+        _state.update { it.copy(eqPreset = preset) }
+        if (!_state.value.isDemoMode) {
+            val bands = if (preset == EqPreset.CUSTOM) _state.value.customEqBands else preset.defaultBands
+            scope.launch {
+                btClient?.sendPacket(
+                    bytes = OnePlusProtocol.encodeSetEq(preset, bands),
+                    label = "setEq($preset)"
+                )
+            }
+        }
+    }
+
+    fun setCustomEqBand(index: Int, gainDb: Int) {
+        val clamped = gainDb.coerceIn(EqPreset.MIN_DB, EqPreset.MAX_DB)
+        val base = if (_state.value.eqPreset == EqPreset.CUSTOM) {
+            _state.value.customEqBands
+        } else {
+            _state.value.eqPreset.defaultBands
+        }
+        if (index !in base.indices) return
+        val updated = base.toMutableList().apply { set(index, clamped) }
+        prefs.edit()
+            .putString(KEY_EQ_PRESET, EqPreset.CUSTOM.name)
+            .putString(KEY_EQ_CUSTOM_BANDS, updated.joinToString(","))
+            .apply()
+        _state.update {
+            it.copy(
+                eqPreset = EqPreset.CUSTOM,
+                customEqBands = updated
+            )
+        }
+        if (!_state.value.isDemoMode) {
+            scope.launch {
+                btClient?.sendPacket(
+                    bytes = OnePlusProtocol.encodeSetEq(EqPreset.CUSTOM, updated),
+                    label = "setEq(CUSTOM, $updated)"
+                )
+            }
+        }
+    }
+
+    fun resetCustomEq() {
+        val zeros = EqPreset.BALANCED.defaultBands
+        prefs.edit()
+            .putString(KEY_EQ_PRESET, EqPreset.BALANCED.name)
+            .putString(KEY_EQ_CUSTOM_BANDS, zeros.joinToString(","))
+            .apply()
+        _state.update {
+            it.copy(
+                eqPreset = EqPreset.BALANCED,
+                customEqBands = zeros
+            )
+        }
+        if (!_state.value.isDemoMode) {
+            scope.launch {
+                btClient?.sendPacket(
+                    bytes = OnePlusProtocol.encodeSetEq(EqPreset.BALANCED, zeros),
+                    label = "setEq(BALANCED)"
+                )
+            }
+        }
+    }
+
+    fun setGoldenSoundEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_GOLDEN_SOUND, enabled).apply()
+        _state.update { it.copy(goldenSoundEnabled = enabled) }
+        if (!_state.value.isDemoMode) {
+            scope.launch {
+                btClient?.sendPacket(
+                    bytes = OnePlusProtocol.encodeSetGoldenSound(enabled),
+                    label = "setGoldenSound($enabled)"
+                )
+            }
+        }
+    }
+
+    fun setGameModeEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_GAME_MODE, enabled).apply()
+        _state.update { it.copy(gameModeEnabled = enabled) }
+        if (!_state.value.isDemoMode) {
+            scope.launch {
+                btClient?.sendPacket(
+                    bytes = OnePlusProtocol.encodeSetGameMode(enabled),
+                    label = "setGameMode($enabled)"
+                )
+            }
+        }
+    }
+
+    fun setGestureAction(isLeft: Boolean, slot: GestureSlot, action: GestureAction) {
+        saveGestureAction(isLeft, slot, action)
+        _state.update { current ->
+            if (isLeft) {
+                current.copy(leftGestures = current.leftGestures.withAction(slot, action))
+            } else {
+                current.copy(rightGestures = current.rightGestures.withAction(slot, action))
+            }
+        }
+        if (!_state.value.isDemoMode) {
+            scope.launch {
+                btClient?.sendPacket(
+                    bytes = OnePlusProtocol.encodeSetGesture(isLeft, slot, action),
+                    label = "setGesture(${if (isLeft) "L" else "R"}, $slot, $action)"
+                )
+            }
+        }
+    }
+
+    fun renameBuds(newName: String) {
+        val trimmed = newName.trim().take(BudsState.MAX_DEVICE_NAME_LENGTH)
+        if (trimmed.isEmpty()) return
+        prefs.edit().putString(KEY_LAST_DEVICE_NAME, trimmed).apply()
+        _state.update { it.copy(deviceName = trimmed) }
+        notifyExternalSurfaces()
+    }
+
+    fun setAutoPauseEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_AUTO_PAUSE, enabled).apply()
+        _state.update { it.copy(autoPauseEnabled = enabled) }
+    }
+
+    fun setPopupEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_POPUP, enabled).apply()
+        _state.update { it.copy(popupEnabled = enabled) }
+    }
+
+    fun setNotificationEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_NOTIFICATION, enabled).apply()
+        _state.update { it.copy(notificationEnabled = enabled) }
+    }
+
+    fun setAppLanguage(language: AppLanguage) {
+        if (language.code == null) {
+            prefs.edit().remove(KEY_APP_LANGUAGE).apply()
+        } else {
+            prefs.edit().putString(KEY_APP_LANGUAGE, language.code).apply()
+        }
+        _state.update { it.copy(languageOverride = language.code) }
+        notifyExternalSurfaces()
+    }
+
+    fun toggleFindSound(channel: FindChannel) {
+        if (_state.value.findChannel == channel) {
+            stopFindSound()
+            return
+        }
+        stopFindSound()
+        if (channel == FindChannel.NONE) return
+        if (!_state.value.isConnected) {
+            appendLog("Поиск отменён: наушники не подключены")
+            return
+        }
+        val placement = when (channel) {
+            FindChannel.LEFT -> _state.value.leftPlacement
+            FindChannel.RIGHT -> _state.value.rightPlacement
+            FindChannel.NONE -> PodPlacement.UNKNOWN
+        }
+        if (placement == PodPlacement.IN_CASE) {
+            appendLog("Поиск отменён: наушник в кейсе")
+            return
+        }
+
+        val am = appContext.getSystemService(AudioManager::class.java)
+        if (am != null && savedMediaVolume == null) {
+            savedMediaVolume = am.getStreamVolume(AudioManager.STREAM_MUSIC)
+        }
+        findActive = true
+        _state.update { it.copy(findChannel = channel) }
+        val token = System.nanoTime()
+        findToken = token
+        findSoundJob = scope.launch(Dispatchers.IO) {
+            playChimeLoop(channel, token)
+        }
+    }
+
+    fun stopFindSound() {
+        findActive = false
+        findToken = 0L
+        findSoundJob?.cancel()
+        findSoundJob = null
+        val oldTrack = activeFindTrack
+        activeFindTrack = null
+        if (oldTrack != null) {
+            runCatching { oldTrack.pause() }
+            runCatching { oldTrack.flush() }
+            runCatching { oldTrack.stop() }
+            runCatching { oldTrack.release() }
+        }
+        val volumeToRestore = savedMediaVolume
+        savedMediaVolume = null
+        _state.update { it.copy(findChannel = FindChannel.NONE) }
+        if (volumeToRestore != null) {
+            restoreVolumeReliably(volumeToRestore)
+        }
+    }
+
+    fun showFastPairNow() {
+        launchFastPairPopup()
+    }
+
+    private fun handleProtocolEvent(event: OnePlusEvent) {
+        val now = System.currentTimeMillis()
+        when (event) {
+            is OnePlusEvent.BatteryUpdate -> {
+                val editor = prefs.edit().putLong(KEY_LAST_UPDATED_MS, now)
+                event.caseLevel?.let { editor.putInt(KEY_LAST_CASE_BATTERY, it) }
+                event.leftLevel?.let { editor.putInt(KEY_LAST_LEFT_BATTERY, it) }
+                event.rightLevel?.let { editor.putInt(KEY_LAST_RIGHT_BATTERY, it) }
+                editor.apply()
+                _state.update { current ->
+                    current.copy(
+                        leftBattery = event.leftLevel ?: current.leftBattery,
+                        rightBattery = event.rightLevel ?: current.rightBattery,
+                        caseBattery = event.caseLevel ?: current.caseBattery,
+                        leftCharging = event.leftCharging ?: current.leftCharging,
+                        rightCharging = event.rightCharging ?: current.rightCharging,
+                        caseCharging = event.caseCharging ?: current.caseCharging,
+                        lastUpdatedMs = now
+                    )
+                }
+                notifyExternalSurfaces()
+            }
+
+            is OnePlusEvent.EarDetectionUpdate -> {
+                val prev = _state.value
+                _state.update {
+                    it.copy(
+                        leftPlacement = event.leftPlacement,
+                        rightPlacement = event.rightPlacement,
+                        lastUpdatedMs = now
+                    )
+                }
+                handleAutoPauseTransition(
+                    prevLeft = prev.leftPlacement,
+                    prevRight = prev.rightPlacement,
+                    newLeft = event.leftPlacement,
+                    newRight = event.rightPlacement
+                )
+                val activeChannel = _state.value.findChannel
+                if ((activeChannel == FindChannel.LEFT && event.leftPlacement == PodPlacement.IN_CASE) ||
+                    (activeChannel == FindChannel.RIGHT && event.rightPlacement == PodPlacement.IN_CASE)
+                ) {
+                    stopFindSound()
+                }
+                notifyExternalSurfaces()
+            }
+
+            is OnePlusEvent.NoiseModeUpdate -> {
+                prefs.edit().putString(KEY_NOISE_MODE, event.mode.name).apply()
+                _state.update { it.copy(noiseControlMode = event.mode, lastUpdatedMs = now) }
+            }
+
+            is OnePlusEvent.GameModeUpdate -> {
+                prefs.edit().putBoolean(KEY_GAME_MODE, event.enabled).apply()
+                _state.update { it.copy(gameModeEnabled = event.enabled, lastUpdatedMs = now) }
+            }
+
+            is OnePlusEvent.HiResUpdate -> {
+                prefs.edit().putBoolean(KEY_HI_RES, event.enabled).apply()
+                _state.update { it.copy(hiResEnabled = event.enabled, lastUpdatedMs = now) }
+            }
+
+            is OnePlusEvent.SpatialAudioUpdate -> {
+                prefs.edit().putString(KEY_SPATIAL_MODE, event.mode.name).apply()
+                _state.update {
+                    it.copy(
+                        onePlus3dAudioEnabled = event.enabled,
+                        spatialAudioMode = event.mode,
+                        lastUpdatedMs = now
+                    )
+                }
+            }
+
+            is OnePlusEvent.EqUpdate -> {
+                val editor = prefs.edit().putString(KEY_EQ_PRESET, event.preset.name)
+                event.customBands?.let { editor.putString(KEY_EQ_CUSTOM_BANDS, it.joinToString(",")) }
+                editor.apply()
+                _state.update {
+                    it.copy(
+                        eqPreset = event.preset,
+                        customEqBands = event.customBands ?: it.customEqBands,
+                        lastUpdatedMs = now
+                    )
+                }
+            }
+
+            is OnePlusEvent.GoldenSoundUpdate -> {
+                prefs.edit().putBoolean(KEY_GOLDEN_SOUND, event.enabled).apply()
+                _state.update { it.copy(goldenSoundEnabled = event.enabled, lastUpdatedMs = now) }
+            }
+
+            is OnePlusEvent.DualConnectionUpdate -> {
+                prefs.edit().putBoolean(KEY_DUAL_CONNECTION, event.enabled).apply()
+                _state.update {
+                    it.copy(
+                        dualConnectionEnabled = event.enabled,
+                        connectedDevices = event.connectedDevices,
+                        lastUpdatedMs = now
+                    )
+                }
+            }
+
+            is OnePlusEvent.GestureUpdate -> {
+                saveGestureAction(event.isLeft, event.slot, event.action)
+                _state.update { current ->
+                    if (event.isLeft) {
+                        current.copy(leftGestures = current.leftGestures.withAction(event.slot, event.action))
+                    } else {
+                        current.copy(rightGestures = current.rightGestures.withAction(event.slot, event.action))
+                    }
+                }
+            }
+
+            is OnePlusEvent.FirmwareUpdate -> {
+                _state.update { it.copy(firmwareVersion = event.version, lastUpdatedMs = now) }
+            }
+
+            is OnePlusEvent.UnknownPacket -> Unit
+        }
+    }
+
+    private fun applyStandardBatteryFallback(device: BluetoothDevice, broadcastLevel: Int? = null) {
+        if (_state.value.isDemoMode) return
+        val reading = OnePlusBluetoothClient.readStandardBattery(device)
+        val overall = broadcastLevel ?: reading.overallBattery
+        val left = reading.leftBattery ?: overall
+        val right = reading.rightBattery ?: overall
+        val caseLvl = reading.caseBattery
+
+        if (left == null && right == null && caseLvl == null) return
+
+        val now = System.currentTimeMillis()
+        val editor = prefs.edit().putLong(KEY_LAST_UPDATED_MS, now)
+        left?.let { editor.putInt(KEY_LAST_LEFT_BATTERY, it) }
+        right?.let { editor.putInt(KEY_LAST_RIGHT_BATTERY, it) }
+        caseLvl?.let { editor.putInt(KEY_LAST_CASE_BATTERY, it) }
+        editor.apply()
+
+        _state.update { current ->
+            val nextSource = if (current.connectionSource == ConnectionSource.SPP_RFCOMM) {
+                ConnectionSource.SPP_RFCOMM
+            } else {
+                ConnectionSource.ANDROID_METADATA
+            }
+            current.copy(
+                isConnected = true,
+                connectionSource = nextSource,
+                leftBattery = left ?: current.leftBattery,
+                rightBattery = right ?: current.rightBattery,
+                caseBattery = caseLvl ?: current.caseBattery,
+                leftCharging = reading.leftCharging ?: current.leftCharging,
+                rightCharging = reading.rightCharging ?: current.rightCharging,
+                caseCharging = reading.caseCharging ?: current.caseCharging,
+                protocolStatusText = if (current.connectionSource == ConnectionSource.SPP_RFCOMM) {
+                    current.protocolStatusText
+                } else {
+                    "Android BT metadata (fallback)"
+                },
+                lastUpdatedMs = now
+            )
+        }
+        appendLog(
+            "BT fallback battery: L=${left ?: "-"}% R=${right ?: "-"}% C=${caseLvl ?: "-"}%"
+        )
+        notifyExternalSurfaces()
+    }
+
+    private fun handleAutoPauseTransition(
+        prevLeft: PodPlacement,
+        prevRight: PodPlacement,
+        newLeft: PodPlacement,
+        newRight: PodPlacement
+    ) {
+        if (!_state.value.autoPauseEnabled) return
+        val audioManager = appContext.getSystemService(AudioManager::class.java) ?: return
+
+        val podRemoved = (prevLeft == PodPlacement.IN_EAR && newLeft != PodPlacement.IN_EAR) ||
+            (prevRight == PodPlacement.IN_EAR && newRight != PodPlacement.IN_EAR)
+        val podInserted = (prevLeft != PodPlacement.IN_EAR && newLeft == PodPlacement.IN_EAR) ||
+            (prevRight != PodPlacement.IN_EAR && newRight == PodPlacement.IN_EAR)
+
+        if (podRemoved) {
+            if (audioManager.isMusicActive) {
+                dispatchMediaKey(audioManager, KeyEvent.KEYCODE_MEDIA_PAUSE)
+                pausedByUs = true
+                appendLog("Автопауза: наушник вынут из уха")
+            }
+        } else if (podInserted && pausedByUs) {
+            pausedByUs = false
+            scope.launch {
+                delay(220)
+                if (!audioManager.isMusicActive) {
+                    dispatchMediaKey(audioManager, KeyEvent.KEYCODE_MEDIA_PLAY)
+                    appendLog("Автовоспроизведение: наушник вставлен в ухо")
+                }
+            }
+        }
+    }
+
+    private fun dispatchMediaKey(audioManager: AudioManager, keyCode: Int) {
+        val now = SystemClock.uptimeMillis()
+        audioManager.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0))
+        audioManager.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0))
+    }
+
+    private fun restoreVolumeReliably(targetVol: Int) {
+        val am = appContext.getSystemService(AudioManager::class.java) ?: return
+        runCatching { am.setStreamVolume(AudioManager.STREAM_MUSIC, targetVol, 0) }
+        scope.launch {
+            delay(260)
+            if (!findActive) {
+                runCatching { am.setStreamVolume(AudioManager.STREAM_MUSIC, targetVol, 0) }
+            }
+        }
+    }
+
+    private suspend fun playChimeLoop(channel: FindChannel, token: Long) {
+        val am = appContext.getSystemService(AudioManager::class.java)
+        val maxVol = am?.getStreamMaxVolume(AudioManager.STREAM_MUSIC) ?: 15
+        val currentVol = am?.getStreamVolume(AudioManager.STREAM_MUSIC) ?: 8
+        if (am != null && savedMediaVolume == null) {
+            savedMediaVolume = currentVol
+        }
+
+        val targetPlacement = when (channel) {
+            FindChannel.LEFT -> _state.value.leftPlacement
+            FindChannel.RIGHT -> _state.value.rightPlacement
+            FindChannel.NONE -> PodPlacement.UNKNOWN
+        }
+        val targetIsInEar = targetPlacement == PodPlacement.IN_EAR
+        val targetVol = if (targetIsInEar) {
+            currentVol.coerceAtMost((maxVol * 0.55f).toInt().coerceAtLeast(1))
+        } else {
+            maxVol
+        }
+        val startVol = if (targetIsInEar) {
+            targetVol
+        } else {
+            currentVol.coerceAtLeast((maxVol * 0.45f).toInt().coerceAtLeast(1)).coerceAtMost(targetVol)
+        }
+
+        val sampleRate = 48000
+        val beepDurationMs = 170
+        val samplesPerBeep = sampleRate * beepDurationMs / 1000
+
+        fun buildTone(freqHz: Double): ShortArray {
+            val buf = ShortArray(samplesPerBeep * 2)
+            for (i in 0 until samplesPerBeep) {
+                val env = when {
+                    i < 380 -> i / 380.0
+                    i > samplesPerBeep - 380 -> (samplesPerBeep - i) / 380.0
+                    else -> 1.0
+                }
+                val primary = sin(2.0 * PI * freqHz * i / sampleRate)
+                val harmonic = 0.25 * sin(2.0 * PI * (freqHz * 1.5) * i / sampleRate)
+                val sample = ((primary + harmonic) * 0.78 * Short.MAX_VALUE * env)
+                    .toInt()
+                    .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+                    .toShort()
+                buf[i * 2] = if (channel == FindChannel.LEFT) sample else 0
+                buf[i * 2 + 1] = if (channel == FindChannel.RIGHT) sample else 0
+            }
+            return buf
+        }
+
+        val chirpLow = buildTone(3150.0)
+        val chirpHigh = buildTone(3950.0)
+        val silenceGap = ShortArray((sampleRate * 120 / 1000) * 2)
+
+        val minBuf = AudioTrack.getMinBufferSize(
+            sampleRate,
+            AudioFormat.CHANNEL_OUT_STEREO,
+            AudioFormat.ENCODING_PCM_16BIT
+        ).coerceAtLeast(4096)
+        val rawBufBytes = maxOf(minBuf, chirpLow.size * 4)
+        val alignedBufBytes = rawBufBytes - (rawBufBytes % 4)
+
+        val track = AudioTrack.Builder()
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build()
+            )
+            .setAudioFormat(
+                AudioFormat.Builder()
+                    .setSampleRate(sampleRate)
+                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                    .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
+                    .build()
+            )
+            .setBufferSizeInBytes(alignedBufBytes)
+            .setTransferMode(AudioTrack.MODE_STREAM)
+            .build()
+
+        if (!findActive || findToken != token) {
+            runCatching { track.release() }
+            return
+        }
+        activeFindTrack = track
+
+        try {
+            if (am != null && findActive && findToken == token) {
+                runCatching { am.setStreamVolume(AudioManager.STREAM_MUSIC, startVol, 0) }
+            }
+            val leftGain = if (channel == FindChannel.LEFT) 1.0f else 0.0f
+            val rightGain = if (channel == FindChannel.RIGHT) 1.0f else 0.0f
+            runCatching { track.setStereoVolume(leftGain, rightGain) }
+            runCatching { track.flush() }
+            track.play()
+            var cycle = 0
+            val rampCycles = 4
+            while (findActive && findToken == token && findSoundJob?.isActive == true && _state.value.isConnected) {
+                if (am != null && !targetIsInEar && cycle <= rampCycles && findActive && findToken == token) {
+                    val fraction = cycle.toFloat() / rampCycles.toFloat()
+                    val stepVol = (startVol + (targetVol - startVol) * fraction).toInt().coerceIn(startVol, maxVol)
+                    runCatching { am.setStreamVolume(AudioManager.STREAM_MUSIC, stepVol, 0) }
+                }
+                cycle++
+                if (!findActive || findToken != token) break
+                track.write(chirpLow, 0, chirpLow.size)
+                if (!findActive || findToken != token) break
+                track.write(silenceGap, 0, silenceGap.size)
+                if (!findActive || findToken != token) break
+                track.write(chirpHigh, 0, chirpHigh.size)
+                delay(520)
+            }
+        } catch (_: Exception) {
+        } finally {
+            if (activeFindTrack === track) {
+                activeFindTrack = null
+            }
+            runCatching { track.pause() }
+            runCatching { track.flush() }
+            runCatching { track.stop() }
+            runCatching { track.release() }
+            val vol = savedMediaVolume
+            if (vol != null && !findActive) {
+                savedMediaVolume = null
+                restoreVolumeReliably(vol)
+            }
+        }
+    }
+
+    private fun maybeShowPopup() {
+        if (!_state.value.popupEnabled) return
+        val now = System.currentTimeMillis()
+        if (now - lastPopupTimeMs < 30_000L) return
+        lastPopupTimeMs = now
+        launchFastPairPopup()
+    }
+
+    private fun launchFastPairPopup() {
+        if (FastPairOverlayManager.canDrawOverlays(appContext)) {
+            FastPairOverlayManager.show(appContext)
+        } else {
+            runCatching {
+                val intent = Intent(appContext, PopupActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                }
+                appContext.startActivity(intent)
+            }
+        }
+    }
+
+    private fun notifyExternalSurfaces() {
+        widgetRefreshJob?.cancel()
+        widgetRefreshJob = scope.launch {
+            delay(180)
+            runCatching { BudsWidget.refreshAll(appContext) }
+            runCatching { BudsTileService.requestListeningState(appContext) }
+        }
+    }
+
+    private fun appendLog(message: String) {
+        val entry = "[${timeFormat.format(Date())}] $message"
+        _state.update { current ->
+            current.copy(debugLogs = (listOf(entry) + current.debugLogs).take(MAX_DEBUG_LOGS))
+        }
+    }
+
+    private fun gesturePrefKey(isLeft: Boolean, slot: GestureSlot): String =
+        "gesture_${if (isLeft) "l" else "r"}_${slot.name.lowercase(Locale.ROOT)}"
+
+    private fun saveGestureAction(isLeft: Boolean, slot: GestureSlot, action: GestureAction) {
+        prefs.edit().putString(gesturePrefKey(isLeft, slot), action.name).apply()
+    }
+
+    private fun loadGestureConfig(isLeft: Boolean): GestureConfig {
+        val base = if (isLeft) GestureConfig.defaultLeft() else GestureConfig.defaultRight()
+        var config = base
+        for (slot in GestureSlot.entries) {
+            val saved = prefs.getString(gesturePrefKey(isLeft, slot), null)
+            if (saved != null) {
+                val action = runCatching { GestureAction.valueOf(saved) }.getOrNull()
+                if (action != null) {
+                    config = config.withAction(slot, action)
+                }
+            }
+        }
+        return config
+    }
+
+    private fun parseEqBands(raw: String?): List<Int> {
+        if (raw.isNullOrBlank()) return EqPreset.BALANCED.defaultBands
+        val parsed = raw.split(",").mapNotNull { it.trim().toIntOrNull()?.coerceIn(EqPreset.MIN_DB, EqPreset.MAX_DB) }
+        return if (parsed.size == EqPreset.BAND_LABELS.size) parsed else EqPreset.BALANCED.defaultBands
+    }
+
+    private inline fun <reified T : Enum<T>> enumByNameOrDefault(name: String?, default: T): T {
+        if (name.isNullOrBlank()) return default
+        return runCatching { enumValueOf<T>(name) }.getOrDefault(default)
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun findConnectedOrBondedBuds(): BluetoothDevice? {
+        val btManager = appContext.getSystemService(BluetoothManager::class.java) ?: return null
+        val adapter: BluetoothAdapter = btManager.adapter ?: return null
+        val bonded = runCatching { adapter.bondedDevices }.getOrNull().orEmpty()
+        return bonded.firstOrNull { OnePlusBluetoothClient.isOnePlusBudsDevice(it) && isDeviceConnected(it) }
+            ?: bonded.firstOrNull { OnePlusBluetoothClient.isOnePlusBudsDevice(it) }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun isDeviceConnected(device: BluetoothDevice): Boolean {
+        val hiddenConnected = runCatching {
+            val method = BluetoothDevice::class.java.getMethod("isConnected")
+            method.invoke(device) as? Boolean
+        }.getOrNull()
+        if (hiddenConnected != null) return hiddenConnected
+
+        val btManager = appContext.getSystemService(BluetoothManager::class.java) ?: return false
+        return btManager.getConnectionState(device, BluetoothProfile.GATT) == BluetoothProfile.STATE_CONNECTED
+    }
+
+    fun isOnePlusBudsDevice(device: BluetoothDevice): Boolean =
+        OnePlusBluetoothClient.isOnePlusBudsDevice(device)
+}

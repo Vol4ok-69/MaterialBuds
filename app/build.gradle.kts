@@ -9,7 +9,7 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.materialpods.app"
+        applicationId = "com.materialbuds.app"
         minSdk = 31
         targetSdk = 36
         versionCode = 1
@@ -67,7 +67,7 @@ dependencies {
     implementation("androidx.glance:glance-appwidget:1.1.1")
     implementation("androidx.glance:glance-material3:1.1.1")
 
-    // Hidden API Bypass for Bluetooth Classic L2CAP (PSM 0x1001) on Android 17
+    // Hidden API Bypass for Bluetooth Classic helpers (getMetadata / isConnected) on newer Android versions
     implementation("org.lsposed.hiddenapibypass:hiddenapibypass:6.1")
 
     // Coroutines

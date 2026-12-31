@@ -29,7 +29,7 @@ import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.pixelpods.app.MainActivity
 import com.pixelpods.app.R
-import com.pixelpods.app.data.AirPodsRepository
+import com.pixelpods.app.data.BudsRepository
 import com.pixelpods.app.ui.components.FastPairHalfSheet
 import com.pixelpods.app.ui.i18n.LocalAppStrings
 import com.pixelpods.app.ui.i18n.resolveStrings
@@ -79,18 +79,9 @@ object FastPairOverlayManager {
 
                 setContent {
                     PixelPodsTheme {
-                        val baseState by AirPodsRepository.state.collectAsStateWithLifecycle()
-                        val previewOverride by AirPodsRepository.previewModelOverride.collectAsStateWithLifecycle()
-                        val state = if (previewOverride != null) {
-                            baseState.copy(
-                                model = previewOverride!!,
-                                modelLabel = "${previewOverride!!.displayName} (демо)"
-                            )
-                        } else {
-                            baseState
-                        }
-                        val appStrings = remember(baseState.languageOverride) {
-                            resolveStrings(baseState.languageOverride)
+                        val state by BudsRepository.state.collectAsStateWithLifecycle()
+                        val appStrings = remember(state.languageOverride) {
+                            resolveStrings(state.languageOverride)
                         }
                         CompositionLocalProvider(LocalAppStrings provides appStrings) {
                             FastPairHalfSheet(

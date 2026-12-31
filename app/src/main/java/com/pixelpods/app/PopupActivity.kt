@@ -9,7 +9,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.pixelpods.app.data.AirPodsRepository
+import com.pixelpods.app.data.BudsRepository
 import com.pixelpods.app.ui.components.FastPairHalfSheet
 import com.pixelpods.app.ui.i18n.LocalAppStrings
 import com.pixelpods.app.ui.i18n.resolveStrings
@@ -19,11 +19,11 @@ class PopupActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        AirPodsRepository.init(this)
+        BudsRepository.init(this)
 
         setContent {
             PixelPodsTheme {
-                val state by AirPodsRepository.state.collectAsStateWithLifecycle()
+                val state by BudsRepository.state.collectAsStateWithLifecycle()
                 val appStrings = remember(state.languageOverride) { resolveStrings(state.languageOverride) }
                 CompositionLocalProvider(LocalAppStrings provides appStrings) {
                     FastPairHalfSheet(
