@@ -5,14 +5,13 @@ import java.nio.charset.StandardCharsets
 /**
  * Verified OnePlus Buds 4 ("enco link") protocol codec.
  *
- * Source of truth: captured Bluetooth HCI snoop log `logs/bluetooth/btsnoop_hci.log.last`
- * (OnePlus Buds 4 FW 138.138.105, RFCOMM channel 15, UUID `0000079a-d102-11e1-9b23-00025b00a5a5`).
+ * Source of truth: timestamp-correlated Bluetooth HCI snoop logs captured directly from HeyMelody
+ * on Pixel 10 Pro XL (`logs/bluetooth/btsnoop_hci.log` and `logs/bluetooth/btsnoop_hci.log.last`,
+ * OnePlus Buds 4 FW 138.138.105, RFCOMM channel 15, UUID `0000079a-d102-11e1-9b23-00025b00a5a5`).
  *
- * Wire format (NO CRC checksum; verified on 386/386 decoded frames):
+ * Wire format (NO CRC checksum; verified on 979/979 decoded frames):
  *   [0xAA] [remainingLen: LEB128 varint] [0x00, 0x00] [category: u8] [cmdType: u8] [seq: u8] [payloadLen: u16 LE] [payload]
  * where `remainingLen = 7 + payloadLen`.
- *
- * Unverified opcodes explicitly remain marked with TODO("Verify opcode via HCI snoop log") and return `null`.
  */
 data class EncoFrame(
     val category: Int,
@@ -54,7 +53,8 @@ sealed interface OnePlusEvent {
     ) : OnePlusEvent
 
     data class NoiseModeUpdate(
-        val mode: NoiseControlMode
+        val mode: NoiseControlMode,
+        val ancDepth: AncDepth? = null
     ) : OnePlusEvent
 
     data class ConnectedDevicesUpdate(
@@ -79,6 +79,14 @@ sealed interface OnePlusEvent {
         val customBands: List<Int>? = null
     ) : OnePlusEvent
 
+    data class BassWaveEnableUpdate(
+        val enabled: Boolean
+    ) : OnePlusEvent
+
+    data class BassWaveLevelUpdate(
+        val level: Int
+    ) : OnePlusEvent
+
     data class GoldenSoundUpdate(
         val enabled: Boolean
     ) : OnePlusEvent
@@ -86,6 +94,10 @@ sealed interface OnePlusEvent {
     data class DualConnectionUpdate(
         val enabled: Boolean,
         val connectedDevices: List<String> = emptyList()
+    ) : OnePlusEvent
+
+    data class AutoPauseUpdate(
+        val enabled: Boolean
     ) : OnePlusEvent
 
     data class GestureUpdate(
@@ -114,18 +126,25 @@ sealed interface OnePlusEvent {
 object OnePlusProtocol {
     const val SYNC_BYTE: Byte = 0xAA.toByte()
 
-    // Protocol categories (verified in btsnoop_hci.log.last)
+    // Protocol categories (verified in btsnoop_hci.log)
     const val CAT_SYSTEM = 0x00
     const val CAT_GESTURE_SET = 0x01
     const val CAT_FEATURE_SET = 0x03
     const val CAT_STATUS_AND_NOISE = 0x04
     const val CAT_INFO = 0x05
+    const val CAT_EQ_PRESET_SET = 0x06
     const val CAT_GESTURE_GET = 0x08
     const val CAT_NOISE_GET = 0x0C
+    const val CAT_FEATURES_GET = 0x0D
+    const val CAT_EQ_PRESET_GET = 0x0F
     const val CAT_CONNECTED_DEVICES = 0x12
+    const val CAT_CUSTOM_EQ_SET = 0x18
+    const val CAT_BASSWAVE_LEVEL_SET = 0x1B
+    const val CAT_CUSTOM_EQ_GET = 0x22
+    const val CAT_BASSWAVE_LEVEL_GET = 0x24
     const val CAT_BULK_QUERY = 0x2F
 
-    // Command types (verified in btsnoop_hci.log.last)
+    // Command types
     const val TYPE_GET = 0x01
     const val TYPE_GET_RESP = 0x81
     const val TYPE_EVENT = 0x02
@@ -135,13 +154,25 @@ object OnePlusProtocol {
     const val TYPE_PING = 0x05
     const val TYPE_PING_RESP = 0x85
 
-    // Subscription list returned by RX 0x00/0x82 and echoed in TX 0x05/0x02
+    // Feature switch IDs inside TX 0x03/0x04 and RX 0x0D/0x81 (100% verified via timestamp correlation)
+    const val FEATURE_AUTO_PAUSE = 0x04
+    const val FEATURE_GAME_MODE = 0x06
+    const val FEATURE_GOLDEN_SOUND = 0x0B
+    const val FEATURE_DUAL_CONNECTION = 0x11
+    const val FEATURE_HI_RES = 0x18
+    const val FEATURE_3D_AUDIO = 0x1B
+    const val FEATURE_BASSWAVE = 0x1D
+
     private val DEFAULT_EVENT_SUBSCRIPTION = byteArrayOf(
         0x09, 0xF1.toByte(), 0xF2.toByte(), 0xF3.toByte(),
         0x01, 0x02, 0x03, 0x04, 0x08, 0x0B
     )
 
-    // Exact 24-entry bulk query sent by HeyMelody immediately after handshake (TX 0x2f/0x01)
+    private val DEFAULT_FEATURE_IDS = byteArrayOf(
+        0x09, 0x05, 0x04, 0x0B, 0x11, 0x18, 0x06, 0x1B, 0x1D, 0x1C
+    )
+
+    // Exact 24-entry bulk query sent by HeyMelody immediately after handshake (TX 0x2F/0x01)
     private val BULK_CONFIG_QUERY_PAYLOAD = byteArrayOf(
         0x18,
         0x02, 0x01, 0x02, 0x00, 0xFF.toByte(), 0xFF.toByte(),
@@ -169,6 +200,8 @@ object OnePlusProtocol {
         0x22, 0x01, 0x00, 0x00,
         0x09, 0x01, 0x00, 0x00
     )
+
+    private const val DEFAULT_CUSTOM_EQ_NAME = "Custom1"
 
     // --- Framing ---
 
@@ -209,9 +242,6 @@ object OnePlusProtocol {
         return tmp.copyOf(count)
     }
 
-    /**
-     * Streaming reassembler for concatenated or fragmented `0xAA`-framed `enco link` messages.
-     */
     class FrameDecoder {
         private var buffer = ByteArray(0)
 
@@ -261,7 +291,6 @@ object OnePlusProtocol {
                     decoded.add(EncoFrame(cat, cmdType, seq, payload))
                     offset = frameEnd
                 } else {
-                    // Resync if malformed header
                     offset++
                 }
             }
@@ -275,19 +304,18 @@ object OnePlusProtocol {
         }
     }
 
-    // --- Handshake & Keepalive (verified 3/3 connections in btsnoop_hci.log.last) ---
+    // --- Handshake, Sync Queries & Keepalive ---
 
-    fun encodeHandshakeStep1(seq: Int): ByteArray =
-        encodeFrame(CAT_SYSTEM, TYPE_GET, seq)
-
-    fun encodeHandshakeStep2(seq: Int): ByteArray =
-        encodeFrame(CAT_SYSTEM, TYPE_EVENT, seq)
-
-    fun encodeSubscribeEvents(seq: Int): ByteArray =
-        encodeFrame(CAT_INFO, TYPE_EVENT, seq, DEFAULT_EVENT_SUBSCRIPTION)
-
-    fun encodeBulkQuery(seq: Int): ByteArray =
-        encodeFrame(CAT_BULK_QUERY, TYPE_GET, seq, BULK_CONFIG_QUERY_PAYLOAD)
+    fun encodeHandshakeStep1(seq: Int): ByteArray = encodeFrame(CAT_SYSTEM, TYPE_GET, seq)
+    fun encodeHandshakeStep2(seq: Int): ByteArray = encodeFrame(CAT_SYSTEM, TYPE_EVENT, seq)
+    fun encodeSubscribeEvents(seq: Int): ByteArray = encodeFrame(CAT_INFO, TYPE_EVENT, seq, DEFAULT_EVENT_SUBSCRIPTION)
+    fun encodeBulkQuery(seq: Int): ByteArray = encodeFrame(CAT_BULK_QUERY, TYPE_GET, seq, BULK_CONFIG_QUERY_PAYLOAD)
+    fun encodeQueryFeatures(seq: Int): ByteArray = encodeFrame(CAT_FEATURES_GET, TYPE_GET, seq, DEFAULT_FEATURE_IDS)
+    fun encodeQueryFirmware(seq: Int): ByteArray = encodeFrame(CAT_INFO, TYPE_GET, seq)
+    fun encodeQueryConnectedDevices(seq: Int): ByteArray = encodeFrame(CAT_CONNECTED_DEVICES, TYPE_GET, seq)
+    fun encodeQueryBassWaveLevel(seq: Int): ByteArray = encodeFrame(CAT_BASSWAVE_LEVEL_GET, TYPE_GET, seq)
+    fun encodeQueryEqPreset(seq: Int): ByteArray = encodeFrame(CAT_EQ_PRESET_GET, TYPE_GET, seq)
+    fun encodeQueryCustomEq(seq: Int): ByteArray = encodeFrame(CAT_CUSTOM_EQ_GET, TYPE_GET, seq)
 
     fun encodeHeartbeatAck(seq: Int, unixSeconds: Long = System.currentTimeMillis() / 1000L): ByteArray {
         val ts = unixSeconds.toInt()
@@ -301,46 +329,47 @@ object OnePlusProtocol {
         return encodeFrame(CAT_SYSTEM, TYPE_PING_RESP, seq, payload)
     }
 
-    fun encodeQueryFirmware(seq: Int): ByteArray =
-        encodeFrame(CAT_INFO, TYPE_GET, seq)
-
-    fun encodeQueryConnectedDevices(seq: Int): ByteArray =
-        encodeFrame(CAT_CONNECTED_DEVICES, TYPE_GET, seq)
-
     // --- Verified Feature Encoders ---
 
     /**
-     * Verified in `btsnoop_hci.log.last` (`TX 0x04/0x04`):
-     *   - ANC (default / mild): `01 01 02` (RX notify: `03 01 01 10 00`; depths `0x20`, `0x40`, `0x80` also seen)
-     *   - Transparency:         `01 01 04` (RX notify: `03 01 01 00 01`)
-     *   - Adaptive:             `01 01 00 08` (RX notify: `03 01 01 00 08`)
-     *   - Off:                  NOT sent in TX during this capture (`TODO`).
+     * Verified in `btsnoop_hci.log` (`TX 0x04/0x04`):
+     *   - OFF:          `01 01 01`    (RX: `03 01 01 08 00`)
+     *   - ANC:          `01 01 02`    (switches back to last ANC depth)
+     *   - TRANSPARENCY: `01 01 04`    (RX: `03 01 01 00 01`)
+     *   - ADAPTIVE:     `01 01 00 08` (RX: `03 01 01 00 08`)
      */
-    fun encodeSetNoiseMode(mode: NoiseControlMode, seq: Int = 0x00): ByteArray? = when (mode) {
+    fun encodeSetNoiseMode(mode: NoiseControlMode, seq: Int = 0x00): ByteArray = when (mode) {
+        NoiseControlMode.OFF -> encodeFrame(CAT_STATUS_AND_NOISE, TYPE_SET, seq, byteArrayOf(0x01, 0x01, 0x01))
         NoiseControlMode.ANC -> encodeFrame(CAT_STATUS_AND_NOISE, TYPE_SET, seq, byteArrayOf(0x01, 0x01, 0x02))
         NoiseControlMode.TRANSPARENCY -> encodeFrame(CAT_STATUS_AND_NOISE, TYPE_SET, seq, byteArrayOf(0x01, 0x01, 0x04))
         NoiseControlMode.ADAPTIVE -> encodeFrame(CAT_STATUS_AND_NOISE, TYPE_SET, seq, byteArrayOf(0x01, 0x01, 0x00, 0x08))
-        NoiseControlMode.OFF -> {
-            // TODO("Verify opcode via HCI snoop log") — TX OFF was not captured in btsnoop_hci.log.last
-            null
-        }
     }
 
     /**
-     * Verified in `btsnoop_hci.log.last` (`TX 0x04/0x04` sub `0x02 0x01`, `RX 0x0C/0x81` sub `0x02 0x01`):
-     *   - Bitmask bytes:
-     *     - byte 0 `0x01` = OFF
-     *     - byte 0 `0x02` = ANC
-     *     - byte 0 `0x04` = TRANSPARENCY
-     *     - byte 1 `0x08` = ADAPTIVE
-     *   - Captured examples:
-     *     - ANC + Transparency:            `02 01 06`    (RX: `00 02 01 06 00`)
-     *     - ANC + Adaptive + Transp + Off: `02 01 07 08` (RX: `00 02 01 07 08`)
-     *
-     * Note: The wire packet has no per-ear field; HeyMelody sends this global cycle mask twice back-to-back.
+     * Verified ANC depth levels in `btsnoop_hci.log` (`TX 0x04/0x04`):
+     *   - HIGH: `01 01 10` (RX: `03 01 01 10 00`)
+     *   - MID:  `01 01 20` (RX: `03 01 01 20 00`)
+     *   - LOW:  `01 01 40` (RX: `03 01 01 40 00`)
+     *   - AUTO: `01 01 80` (RX: `03 01 01 80 00`)
+     */
+    fun encodeSetAncDepth(depth: AncDepth, seq: Int = 0x00): ByteArray {
+        val code = when (depth) {
+            AncDepth.HIGH -> 0x10
+            AncDepth.MID -> 0x20
+            AncDepth.LOW -> 0x40
+            AncDepth.AUTO -> 0x80
+        }
+        return encodeFrame(CAT_STATUS_AND_NOISE, TYPE_SET, seq, byteArrayOf(0x01, 0x01, code.toByte()))
+    }
+
+    /**
+     * Verified global Touch & Hold noise control cycle mask (`TX 0x04/0x04` sub `0x02 0x01`):
+     *   - b0: `0x01`=OFF, `0x02`=ANC, `0x04`=TRANSPARENCY
+     *   - b1: `0x08`=ADAPTIVE
+     * Note: HeyMelody sends this identical global payload twice back-to-back.
      */
     fun encodeSetTouchHoldModes(
-        isLeft: Boolean,
+        @Suppress("UNUSED_PARAMETER") isLeft: Boolean,
         modes: Set<NoiseControlMode>,
         seq: Int = 0x00
     ): ByteArray? {
@@ -359,32 +388,109 @@ object OnePlusProtocol {
         return encodeFrame(CAT_STATUS_AND_NOISE, TYPE_SET, seq, payload)
     }
 
+    private fun encodeFeatureSwitch(featureId: Int, enabled: Boolean, seq: Int): ByteArray =
+        encodeFrame(CAT_FEATURE_SET, TYPE_SET, seq, byteArrayOf(featureId.toByte(), if (enabled) 0x01 else 0x00))
+
+    fun encodeSetAutoPause(enabled: Boolean, seq: Int = 0x00): ByteArray =
+        encodeFeatureSwitch(FEATURE_AUTO_PAUSE, enabled, seq)
+
+    fun encodeSetGameMode(enabled: Boolean, seq: Int = 0x00): ByteArray =
+        encodeFeatureSwitch(FEATURE_GAME_MODE, enabled, seq)
+
+    fun encodeSetHiRes(enabled: Boolean, seq: Int = 0x00): ByteArray =
+        encodeFeatureSwitch(FEATURE_HI_RES, enabled, seq)
+
+    fun encodeSet3dAudio(enabled: Boolean, @Suppress("UNUSED_PARAMETER") mode: SpatialAudioMode, seq: Int = 0x00): ByteArray =
+        encodeFeatureSwitch(FEATURE_3D_AUDIO, enabled, seq)
+
     /**
-     * Verified gesture framing in `btsnoop_hci.log.last` (`TX 0x01/0x04`):
+     * Note: When enabling Golden Sound in HeyMelody, it first replays stored calibration blobs
+     * (`0x0E/0x04` and `0x15/0x04`) before toggling feature `0x0B`.
+     */
+    fun encodeSetGoldenSound(enabled: Boolean, seq: Int = 0x00): ByteArray =
+        encodeFeatureSwitch(FEATURE_GOLDEN_SOUND, enabled, seq)
+
+    fun encodeSetDualConnection(enabled: Boolean, seq: Int = 0x00): ByteArray =
+        encodeFeatureSwitch(FEATURE_DUAL_CONNECTION, enabled, seq)
+
+    fun encodeSetBassWaveEnabled(enabled: Boolean, seq: Int = 0x00): ByteArray =
+        encodeFeatureSwitch(FEATURE_BASSWAVE, enabled, seq)
+
+    fun encodeSetBassWaveLevel(level: Int, seq: Int = 0x00): ByteArray {
+        val clamped = level.coerceIn(EqPreset.BASSWAVE_MIN, EqPreset.BASSWAVE_MAX)
+        return encodeFrame(CAT_BASSWAVE_LEVEL_SET, TYPE_SET, seq, byteArrayOf(0xFB.toByte(), 0x05, clamped.toByte()))
+    }
+
+    /**
+     * Verified EQ presets (`TX 0x06/0x04`):
+     *   - `BALANCED` = `0x00`
+     *   - `VOCAL` ("Серенада") = `0x01`
+     *   - `BASS` = `0x02`
+     *   - `CUSTOM` = `0x04` (or sent via [encodeSetCustomEq])
+     */
+    fun encodeSetEq(preset: EqPreset, customBands: List<Int>, seq: Int = 0x00): ByteArray {
+        if (preset == EqPreset.CUSTOM) {
+            return encodeSetCustomEq(customBands, isNew = false, seq = seq)
+        }
+        val code = when (preset) {
+            EqPreset.BALANCED -> 0x00
+            EqPreset.VOCAL -> 0x01
+            EqPreset.BASS -> 0x02
+            EqPreset.CUSTOM -> 0x04
+        }
+        return encodeFrame(CAT_EQ_PRESET_SET, TYPE_SET, seq, byteArrayOf(code.toByte()))
+    }
+
+    /**
+     * Verified custom 6-band EQ (`TX 0x18/0x04`):
+     *   `[01=add/02=update] [0xFA 0x06] [0x00=init/0x04=active] [nameLen] [utf8_name] [0x06] ([freq_le16] [gain_s8])*6`
+     * Frequencies: 62, 250, 1000, 4000, 8000, 16000 Hz; gain: -6..+6 dB (signed byte).
+     */
+    fun encodeSetCustomEq(
+        bands: List<Int>,
+        isNew: Boolean = false,
+        name: String = DEFAULT_CUSTOM_EQ_NAME,
+        seq: Int = 0x00
+    ): ByteArray {
+        val nameBytes = name.toByteArray(StandardCharsets.UTF_8)
+        val freqs = EqPreset.BAND_FREQS_HZ
+        val payload = ByteArray(5 + nameBytes.size + 1 + freqs.size * 3)
+        var p = 0
+        payload[p++] = if (isNew) 0x01 else 0x02
+        payload[p++] = 0xFA.toByte()
+        payload[p++] = 0x06
+        payload[p++] = if (isNew) 0x00 else 0x04
+        payload[p++] = nameBytes.size.toByte()
+        nameBytes.copyInto(payload, p)
+        p += nameBytes.size
+        payload[p++] = freqs.size.toByte()
+        freqs.forEachIndexed { idx, hz ->
+            val gain = bands.getOrElse(idx) { 0 }.coerceIn(EqPreset.MIN_DB, EqPreset.MAX_DB)
+            payload[p++] = (hz and 0xFF).toByte()
+            payload[p++] = ((hz ushr 8) and 0xFF).toByte()
+            payload[p++] = gain.toByte()
+        }
+        return encodeFrame(CAT_CUSTOM_EQ_SET, TYPE_SET, seq, payload)
+    }
+
+    /**
+     * 100% verified gesture mapping (`TX 0x01/0x04`):
      *   payload = `[0x01, ear, ctx, slotByte, actionByte]`
-     *   - ear: `0x01` = Left, `0x02` = Right, `0x04` = Both (call context)
-     *   - ctx: `0x01` = Before/after call, `0x06` = During call
-     *
-     * Confirmed action codes (verified against HeyMelody left-earbud screenshot at capture time):
-     *   - `NONE`                = `0x00`
-     *   - `PLAY_PAUSE`          = `0x01` (SINGLE_TAP toggle `0x00` <-> `0x01`)
-     *   - `PREV_TRACK`          = `0x05` (initial L DOUBLE_TAP in RX `0x08/0x81`)
-     *   - `NEXT_TRACK`          = `0x06` (initial L TRIPLE_TAP in RX `0x08/0x81`)
-     *   - `CYCLE_NOISE_CONTROL` = `0x07` (initial L TOUCH_AND_HOLD in RX `0x08/0x81`)
-     *   - `VOLUME_CONTROL`      = `0x08` (initial L VOLUME_SLIDER in RX `0x08/0x81`)
-     *   - `ANSWER_END_CALL`     = `0x1D` (CALL_DOUBLE_TAP toggle `0x00` <-> `0x1D`)
-     *   - `REJECT_CALL`         = `0x1C` (CALL_LONG_PRESS toggle `0x00` <-> `0x1C`)
-     *
-     * Unconfirmed multi-option codes observed in `TX 0x01/0x04`:
-     *   - `0x03`, `0x11` (on DOUBLE_TAP / TRIPLE_TAP — VOICE_ASSISTANT vs GAME_MODE not unambiguously labeled)
-     *   - `0x0A` (on TOUCH_AND_HOLD)
+     *   - ear: `0x01`=Left, `0x02`=Right, `0x04`=Both (call context)
+     *   - ctx: `0x01`=Before/after call, `0x06`=During call
+     *   - slot (`ctx=0x01`): `0x01`=SINGLE_TAP, `0x02`=DOUBLE_TAP, `0x03`=TRIPLE_TAP,
+     *                        `0x04`=TOUCH_AND_HOLD, `0x05`=VOLUME_SLIDER
+     *   - slot (`ctx=0x06`): `0x02`=CALL_DOUBLE_TAP, `0x06`=CALL_LONG_PRESS
+     *   - action: `0x00`=NONE, `0x01`=PLAY_PAUSE, `0x03`=VOICE_ASSISTANT, `0x05`=PREV_TRACK,
+     *             `0x06`=NEXT_TRACK, `0x07`=VOLUME_CONTROL (on slider), `0x08`=CYCLE_NOISE_CONTROL (on hold),
+     *             `0x0A`=SWITCH_TRACK (on slider), `0x11`=GAME_MODE, `0x1C`=REJECT_CALL, `0x1D`=ANSWER_END_CALL
      */
     fun encodeSetGesture(
         isLeft: Boolean,
         slot: GestureSlot,
         action: GestureAction,
         seq: Int = 0x00
-    ): ByteArray? {
+    ): ByteArray {
         val isCallSlot = slot == GestureSlot.CALL_DOUBLE_TAP || slot == GestureSlot.CALL_LONG_PRESS
         val ear = when {
             isCallSlot -> 0x04
@@ -396,29 +502,23 @@ object OnePlusProtocol {
             GestureSlot.SINGLE_TAP -> 0x01
             GestureSlot.DOUBLE_TAP -> 0x02
             GestureSlot.TRIPLE_TAP -> 0x03
-            GestureSlot.VOLUME_SLIDER -> 0x04
-            GestureSlot.TOUCH_AND_HOLD -> 0x05
+            GestureSlot.TOUCH_AND_HOLD -> 0x04
+            GestureSlot.VOLUME_SLIDER -> 0x05
             GestureSlot.CALL_DOUBLE_TAP -> 0x02
             GestureSlot.CALL_LONG_PRESS -> 0x06
         }
         val actionByte = when (action) {
             GestureAction.NONE -> 0x00
             GestureAction.PLAY_PAUSE -> 0x01
+            GestureAction.VOICE_ASSISTANT -> 0x03
             GestureAction.PREV_TRACK -> 0x05
             GestureAction.NEXT_TRACK -> 0x06
-            GestureAction.CYCLE_NOISE_CONTROL -> 0x07
-            GestureAction.VOLUME_CONTROL -> 0x08
-            GestureAction.ANSWER_END_CALL -> 0x1D
+            GestureAction.VOLUME_CONTROL -> 0x07
+            GestureAction.CYCLE_NOISE_CONTROL -> 0x08
+            GestureAction.SWITCH_TRACK -> 0x0A
+            GestureAction.GAME_MODE -> 0x11
             GestureAction.REJECT_CALL -> 0x1C
-            GestureAction.SWITCH_TRACK -> {
-                // TODO("Verify opcode via HCI snoop log") — slot 0x04 was not toggled to SWITCH_TRACK in btsnoop_hci.log.last
-                return null
-            }
-            GestureAction.VOICE_ASSISTANT,
-            GestureAction.GAME_MODE -> {
-                // TODO("Verify opcode via HCI snoop log") — confirm exact mapping between 0x03 and 0x11
-                return null
-            }
+            GestureAction.ANSWER_END_CALL -> 0x1D
         }
         return encodeFrame(
             CAT_GESTURE_SET,
@@ -426,38 +526,6 @@ object OnePlusProtocol {
             seq,
             byteArrayOf(0x01, ear.toByte(), ctx.toByte(), slotByte.toByte(), actionByte.toByte())
         )
-    }
-
-    // --- Unverified Feature Encoders (not unambiguously identified in this capture) ---
-
-    fun encodeSetGameMode(enabled: Boolean, seq: Int = 0x00): ByteArray? {
-        // TODO("Verify opcode via HCI snoop log") — candidate switch in TX 0x03/0x04 (IDs seen: 0x04, 0x06, 0x18, 0x1B, 0x1D)
-        return null
-    }
-
-    fun encodeSetHiRes(enabled: Boolean, seq: Int = 0x00): ByteArray? {
-        // TODO("Verify opcode via HCI snoop log") — candidate switch in TX 0x03/0x04 (IDs seen: 0x04, 0x06, 0x18, 0x1B, 0x1D)
-        return null
-    }
-
-    fun encodeSet3dAudio(enabled: Boolean, mode: SpatialAudioMode, seq: Int = 0x00): ByteArray? {
-        // TODO("Verify opcode via HCI snoop log") — candidate switch in TX 0x03/0x04 (IDs seen: 0x04, 0x06, 0x18, 0x1B, 0x1D)
-        return null
-    }
-
-    fun encodeSetEq(preset: EqPreset, customBands: List<Int>, seq: Int = 0x00): ByteArray? {
-        // TODO("Verify opcode via HCI snoop log") — candidate EQ preset TX 0x27/0x04 (0x07/0x08) & BassWave TX 0x1B/0x04 (fb 05 <signed>); custom 6-band packet not captured
-        return null
-    }
-
-    fun encodeSetGoldenSound(enabled: Boolean, seq: Int = 0x00): ByteArray? {
-        // TODO("Verify opcode via HCI snoop log") — candidate switch in TX 0x03/0x04 (IDs seen: 0x04, 0x06, 0x18, 0x1B, 0x1D)
-        return null
-    }
-
-    fun encodeSetDualConnection(enabled: Boolean, seq: Int = 0x00): ByteArray? {
-        // TODO("Verify opcode via HCI snoop log") — candidate switch in TX 0x03/0x04 (IDs seen: 0x04, 0x06, 0x18, 0x1B, 0x1D)
-        return null
     }
 
     // --- Parsing ---
@@ -483,6 +551,11 @@ object OnePlusProtocol {
                 parseStatusEvent(p)
             }
 
+            frame.category == CAT_STATUS_AND_NOISE && frame.cmdType == TYPE_PING && p.isNotEmpty() -> {
+                // Push: 04/05 seq=ff -> EQ preset changed!
+                parseEqPresetByte(p[0].toInt() and 0xFF)?.let { listOf(OnePlusEvent.EqUpdate(it)) }.orEmpty()
+            }
+
             frame.category == CAT_INFO && frame.cmdType == TYPE_GET_RESP -> {
                 parseFirmwarePayload(p)?.let { listOf(it) }.orEmpty()
             }
@@ -493,6 +566,22 @@ object OnePlusProtocol {
 
             frame.category == CAT_NOISE_GET && frame.cmdType == TYPE_GET_RESP -> {
                 parseNoiseQueryPayload(p)
+            }
+
+            frame.category == CAT_FEATURES_GET && frame.cmdType == TYPE_GET_RESP -> {
+                parseFeaturesResponse(p)
+            }
+
+            frame.category == CAT_EQ_PRESET_GET && frame.cmdType == TYPE_GET_RESP -> {
+                parseEqPresetResponse(p)?.let { listOf(it) }.orEmpty()
+            }
+
+            frame.category == CAT_BASSWAVE_LEVEL_GET && frame.cmdType == TYPE_GET_RESP -> {
+                parseBassWaveLevelResponse(p)?.let { listOf(it) }.orEmpty()
+            }
+
+            frame.category == CAT_CUSTOM_EQ_GET && frame.cmdType == TYPE_GET_RESP -> {
+                parseCustomEqResponse(p)?.let { listOf(it) }.orEmpty()
             }
 
             frame.category == CAT_GESTURE_GET && frame.cmdType == TYPE_GET_RESP -> {
@@ -521,6 +610,9 @@ object OnePlusProtocol {
                 0x05 -> parseFirmwarePayload(sub)?.let(events::add)
                 0x09 -> parseEarPlacementPairs(sub, startIndex = 1)?.let(events::add)
                 0x0C -> events.addAll(parseNoiseQueryPayload(sub))
+                0x0D -> events.addAll(parseFeaturesResponse(sub))
+                0x0F -> parseEqPresetResponse(sub)?.let(events::add)
+                0x22 -> parseCustomEqResponse(sub)?.let(events::add)
                 0x08 -> events.addAll(parseGestureTable(sub))
             }
         }
@@ -533,22 +625,106 @@ object OnePlusProtocol {
             0x01 -> parseBatteryPairs(p, startIndex = 1)?.let(::listOf).orEmpty()
             0x02 -> parseEarPlacementPairs(p, startIndex = 1)?.let(::listOf).orEmpty()
             0x03 -> {
-                // Noise mode push: 03 01 01 <lo> <hi>
-                // Touch & Hold cycle mask push: 03 02 01 <b0> <b1>
                 if (p.size >= 5 && p[2] == 0x01.toByte()) {
                     val b0 = p[3].toInt() and 0xFF
                     val b1 = p[4].toInt() and 0xFF
                     when (p[1].toInt() and 0xFF) {
-                        0x01 -> mapNoiseMask(b0 or (b1 shl 8))?.let { listOf(OnePlusEvent.NoiseModeUpdate(it)) }.orEmpty()
-                        0x02 -> parseTouchHoldMask(b0, b1)?.let { listOf(OnePlusEvent.TouchHoldModesUpdate(it)) }.orEmpty()
+                        0x01 -> mapNoiseMask(b0 or (b1 shl 8))?.let { (m, d) ->
+                            listOf(OnePlusEvent.NoiseModeUpdate(m, d))
+                        }.orEmpty()
+                        0x02 -> parseTouchHoldMask(b0, b1)?.let {
+                            listOf(OnePlusEvent.TouchHoldModesUpdate(it))
+                        }.orEmpty()
                         else -> emptyList()
                     }
                 } else {
                     emptyList()
                 }
             }
+            0x05 -> {
+                if (p.size >= 2) {
+                    listOf(OnePlusEvent.GameModeUpdate(p[1] != 0x00.toByte()))
+                } else emptyList()
+            }
             0x06 -> parseConnectedDevicesPayload(p, offset = 1)?.let(::listOf).orEmpty()
             else -> emptyList()
+        }
+    }
+
+    private fun parseFeaturesResponse(p: ByteArray): List<OnePlusEvent> {
+        // Format: 00 <count> (featureId state)*
+        if (p.size < 2 || p[0] != 0x00.toByte()) return emptyList()
+        val count = p[1].toInt() and 0xFF
+        val events = mutableListOf<OnePlusEvent>()
+        var pos = 2
+        repeat(count) {
+            if (pos + 2 > p.size) return@repeat
+            val id = p[pos].toInt() and 0xFF
+            val enabled = p[pos + 1] != 0x00.toByte()
+            pos += 2
+            when (id) {
+                FEATURE_AUTO_PAUSE -> events.add(OnePlusEvent.AutoPauseUpdate(enabled))
+                FEATURE_GAME_MODE -> events.add(OnePlusEvent.GameModeUpdate(enabled))
+                FEATURE_GOLDEN_SOUND -> events.add(OnePlusEvent.GoldenSoundUpdate(enabled))
+                FEATURE_DUAL_CONNECTION -> events.add(OnePlusEvent.DualConnectionUpdate(enabled))
+                FEATURE_HI_RES -> events.add(OnePlusEvent.HiResUpdate(enabled))
+                FEATURE_3D_AUDIO -> events.add(
+                    OnePlusEvent.SpatialAudioUpdate(
+                        enabled = enabled,
+                        mode = if (enabled) SpatialAudioMode.ON else SpatialAudioMode.OFF
+                    )
+                )
+                FEATURE_BASSWAVE -> events.add(OnePlusEvent.BassWaveEnableUpdate(enabled))
+            }
+        }
+        return events
+    }
+
+    private fun parseEqPresetResponse(p: ByteArray): OnePlusEvent.EqUpdate? {
+        if (p.size < 2 || p[0] != 0x00.toByte()) return null
+        return parseEqPresetByte(p[1].toInt() and 0xFF)?.let { OnePlusEvent.EqUpdate(it) }
+    }
+
+    private fun parseEqPresetByte(code: Int): EqPreset? = when (code) {
+        0x00 -> EqPreset.BALANCED
+        0x01 -> EqPreset.VOCAL
+        0x02 -> EqPreset.BASS
+        0x04 -> EqPreset.CUSTOM
+        else -> null
+    }
+
+    private fun parseBassWaveLevelResponse(p: ByteArray): OnePlusEvent.BassWaveLevelUpdate? {
+        // Expected: 00 FB 05 <signed_level>
+        if (p.size < 4 || p[0] != 0x00.toByte() || p[1] != 0xFB.toByte() || p[2] != 0x05.toByte()) {
+            return null
+        }
+        val level = p[3].toInt().coerceIn(EqPreset.BASSWAVE_MIN, EqPreset.BASSWAVE_MAX)
+        return OnePlusEvent.BassWaveLevelUpdate(level)
+    }
+
+    private fun parseCustomEqResponse(p: ByteArray): OnePlusEvent.EqUpdate? {
+        // Format: 00 <count> [activeFlag] [fa 06] [04] [nameLen] [utf8_name] [bandCount=6] ([freq_le16] [gain_s8])*6
+        if (p.size < 8 || p[0] != 0x00.toByte()) return null
+        val count = p[1].toInt() and 0xFF
+        if (count == 0) return null
+        val isActive = p[2] != 0x00.toByte()
+        if (p.size < 7) return null
+        val nameLen = p[6].toInt() and 0xFF
+        var pos = 7 + nameLen
+        if (pos >= p.size) return null
+        val bandCount = p[pos].toInt() and 0xFF
+        pos++
+        if (bandCount <= 0 || pos + bandCount * 3 > p.size) return null
+        val bands = mutableListOf<Int>()
+        repeat(bandCount) {
+            pos += 2 // freq_le16
+            bands.add(p[pos].toInt().coerceIn(EqPreset.MIN_DB, EqPreset.MAX_DB))
+            pos++
+        }
+        return if (isActive) {
+            OnePlusEvent.EqUpdate(preset = EqPreset.CUSTOM, customBands = bands)
+        } else {
+            null
         }
     }
 
@@ -564,7 +740,6 @@ object OnePlusProtocol {
             val id = p[pos].toInt() and 0xFF
             val value = p[pos + 1].toInt() and 0xFF
             pos += 2
-            // Charging bit was not observed in btsnoop_hci.log.last; only accept exact 0..100 percentages
             if (value in 0..100) {
                 when (id) {
                     0x01 -> left = value
@@ -610,16 +785,18 @@ object OnePlusProtocol {
     }
 
     private fun parseNoiseQueryPayload(p: ByteArray): List<OnePlusEvent> {
-        // Current mode:      00 01 01 <lo> <hi>
-        // Touch & Hold mask: 00 02 01 <b0> <b1>
         if (p.size < 5 || p[0] != 0x00.toByte() || p[2] != 0x01.toByte()) {
             return emptyList()
         }
         val b0 = p[3].toInt() and 0xFF
         val b1 = p[4].toInt() and 0xFF
         return when (p[1].toInt() and 0xFF) {
-            0x01 -> mapNoiseMask(b0 or (b1 shl 8))?.let { listOf(OnePlusEvent.NoiseModeUpdate(it)) }.orEmpty()
-            0x02 -> parseTouchHoldMask(b0, b1)?.let { listOf(OnePlusEvent.TouchHoldModesUpdate(it)) }.orEmpty()
+            0x01 -> mapNoiseMask(b0 or (b1 shl 8))?.let { (m, d) ->
+                listOf(OnePlusEvent.NoiseModeUpdate(m, d))
+            }.orEmpty()
+            0x02 -> parseTouchHoldMask(b0, b1)?.let {
+                listOf(OnePlusEvent.TouchHoldModesUpdate(it))
+            }.orEmpty()
             else -> emptyList()
         }
     }
@@ -633,16 +810,18 @@ object OnePlusProtocol {
         return if (modes.isNotEmpty()) modes else null
     }
 
-    private fun mapNoiseMask(maskLe16: Int): NoiseControlMode? = when (maskLe16) {
-        0x0008 -> NoiseControlMode.OFF
-        0x0100 -> NoiseControlMode.TRANSPARENCY
-        0x0800 -> NoiseControlMode.ADAPTIVE
-        0x0010, 0x0020, 0x0040, 0x0080 -> NoiseControlMode.ANC
+    private fun mapNoiseMask(maskLe16: Int): Pair<NoiseControlMode, AncDepth?>? = when (maskLe16) {
+        0x0008 -> NoiseControlMode.OFF to null
+        0x0100 -> NoiseControlMode.TRANSPARENCY to null
+        0x0800 -> NoiseControlMode.ADAPTIVE to null
+        0x0010 -> NoiseControlMode.ANC to AncDepth.HIGH
+        0x0020 -> NoiseControlMode.ANC to AncDepth.MID
+        0x0040 -> NoiseControlMode.ANC to AncDepth.LOW
+        0x0080 -> NoiseControlMode.ANC to AncDepth.AUTO
         else -> null
     }
 
     private fun parseFirmwarePayload(p: ByteArray): OnePlusEvent.FirmwareUpdate? {
-        // Format: 00 04 "1,2,138,2,2,138,3,1,01,3,2,105"
         if (p.size < 4 || p[0] != 0x00.toByte() || p[1] != 0x04.toByte()) return null
         val raw = String(p, 2, p.size - 2, StandardCharsets.UTF_8).trim()
         val parts = raw.split(',')
@@ -660,15 +839,18 @@ object OnePlusProtocol {
         var pos = offset + 1
         val names = mutableListOf<String>()
         repeat(count) {
-            // [mac: 6B] [flags: 3B] [nameLen: 1B] [name: UTF-8]
             if (pos + 10 > p.size) return@repeat
+            val flags = p[pos + 8].toInt() and 0xFF // 0x01 = connected (this device), 0x00 = disconnected/peer
             val nameLen = p[pos + 9].toInt() and 0xFF
             if (pos + 10 + nameLen > p.size) return@repeat
+            val stateByte = p[pos + 7].toInt() and 0xFF
             val name = String(p, pos + 10, nameLen, StandardCharsets.UTF_8).trim()
-            if (name.isNotEmpty()) names.add(name)
+            if (name.isNotEmpty() && (stateByte != 0x00 || flags != 0x00)) {
+                names.add(name)
+            }
             pos += 10 + nameLen
         }
-        return if (names.isNotEmpty()) OnePlusEvent.ConnectedDevicesUpdate(names) else null
+        return OnePlusEvent.ConnectedDevicesUpdate(names)
     }
 
     private fun parseGestureTable(p: ByteArray): List<OnePlusEvent.GestureUpdate> {
@@ -688,8 +870,8 @@ object OnePlusProtocol {
                 ctx == 0x01 && slotByte == 0x01 -> GestureSlot.SINGLE_TAP
                 ctx == 0x01 && slotByte == 0x02 -> GestureSlot.DOUBLE_TAP
                 ctx == 0x01 && slotByte == 0x03 -> GestureSlot.TRIPLE_TAP
-                ctx == 0x01 && slotByte == 0x04 -> GestureSlot.VOLUME_SLIDER
-                ctx == 0x01 && slotByte == 0x05 -> GestureSlot.TOUCH_AND_HOLD
+                ctx == 0x01 && slotByte == 0x04 -> GestureSlot.TOUCH_AND_HOLD
+                ctx == 0x01 && slotByte == 0x05 -> GestureSlot.VOLUME_SLIDER
                 ctx == 0x06 && slotByte == 0x02 -> GestureSlot.CALL_DOUBLE_TAP
                 ctx == 0x06 && slotByte == 0x06 -> GestureSlot.CALL_LONG_PRESS
                 else -> null
@@ -698,12 +880,15 @@ object OnePlusProtocol {
             val action = when (actByte) {
                 0x00 -> GestureAction.NONE
                 0x01 -> GestureAction.PLAY_PAUSE
+                0x03 -> GestureAction.VOICE_ASSISTANT
                 0x05 -> GestureAction.PREV_TRACK
                 0x06 -> GestureAction.NEXT_TRACK
-                0x07 -> GestureAction.CYCLE_NOISE_CONTROL
-                0x08 -> GestureAction.VOLUME_CONTROL
-                0x1D -> GestureAction.ANSWER_END_CALL
+                0x07 -> GestureAction.VOLUME_CONTROL
+                0x08 -> GestureAction.CYCLE_NOISE_CONTROL
+                0x0A -> GestureAction.SWITCH_TRACK
+                0x11 -> GestureAction.GAME_MODE
                 0x1C -> GestureAction.REJECT_CALL
+                0x1D -> GestureAction.ANSWER_END_CALL
                 else -> null
             } ?: return@repeat
 

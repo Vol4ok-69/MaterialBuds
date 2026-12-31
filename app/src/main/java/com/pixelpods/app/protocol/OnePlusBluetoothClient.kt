@@ -134,6 +134,10 @@ class OnePlusBluetoothClient(
         sendPacket(OnePlusProtocol.encodeSubscribeEvents(nextSeq()), "subscribe_events(05/02)")
         delay(50)
         sendPacket(OnePlusProtocol.encodeBulkQuery(nextSeq()), "bulk_query(2F/01)")
+        delay(80)
+        sendPacket(OnePlusProtocol.encodeQueryConnectedDevices(nextSeq()), "query_devices(12/01)")
+        delay(40)
+        sendPacket(OnePlusProtocol.encodeQueryBassWaveLevel(nextSeq()), "query_basswave(24/01)")
     }
 
     fun sendPacket(bytes: ByteArray?, label: String): Boolean {

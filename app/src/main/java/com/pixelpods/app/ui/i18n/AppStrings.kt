@@ -1,6 +1,7 @@
 package com.pixelpods.app.ui.i18n
 
 import androidx.compose.runtime.staticCompositionLocalOf
+import com.pixelpods.app.protocol.AncDepth
 import com.pixelpods.app.protocol.EqPreset
 import com.pixelpods.app.protocol.GestureAction
 import com.pixelpods.app.protocol.GestureSlot
@@ -52,6 +53,10 @@ data class Strings(
     val modeTransparencyShort: String,
     val modeOff: String,
     val modeOffShort: String,
+    val ancDepthHigh: String,
+    val ancDepthMid: String,
+    val ancDepthLow: String,
+    val ancDepthAuto: String,
     // Device management
     val sectionDeviceControl: String,
     val dualConnectionTitle: String,
@@ -68,8 +73,8 @@ data class Strings(
     val spatialAudioTitle: String,
     val spatialAudioSubtitle: String,
     val spatialOff: String,
-    val spatialFixed: String,
-    val spatialHeadTracking: String,
+    val spatialOn: String,
+    val spatialHiResNote: String,
     val eqTitle: String,
     val eqPresetBalanced: String,
     val eqPresetBass: String,
@@ -77,6 +82,10 @@ data class Strings(
     val eqPresetCustom: String,
     val eqCustomHint: String,
     val eqReset: String,
+    val bassWaveTitle: String,
+    val bassWaveSubtitle: String,
+    val bassWaveWeak: String,
+    val bassWaveStrong: String,
     val goldenSoundTitle: String,
     val goldenSoundSubtitle: String,
     // Game mode
@@ -207,10 +216,16 @@ data class Strings(
             .filter { it in modes }
             .joinToString(" / ") { touchHoldLabel(it) }
 
+    fun ancDepthLabel(depth: AncDepth): String = when (depth) {
+        AncDepth.HIGH -> ancDepthHigh
+        AncDepth.MID -> ancDepthMid
+        AncDepth.LOW -> ancDepthLow
+        AncDepth.AUTO -> ancDepthAuto
+    }
+
     fun spatialLabel(mode: SpatialAudioMode): String = when (mode) {
         SpatialAudioMode.OFF -> spatialOff
-        SpatialAudioMode.FIXED -> spatialFixed
-        SpatialAudioMode.HEAD_TRACKING -> spatialHeadTracking
+        SpatialAudioMode.ON -> spatialOn
     }
 
     fun eqPresetLabel(preset: EqPreset): String = when (preset) {
@@ -285,6 +300,10 @@ val RussianStrings = Strings(
     modeTransparencyShort = "Прозрачн.",
     modeOff = "Выкл",
     modeOffShort = "Выкл",
+    ancDepthHigh = "Высокий",
+    ancDepthMid = "Средний",
+    ancDepthLow = "Низкий",
+    ancDepthAuto = "Авто",
     sectionDeviceControl = "Управление устройством",
     dualConnectionTitle = "Двойное соединение",
     dualConnectionSubtitle = "Одновременное подключение к двум устройствам",
@@ -299,15 +318,19 @@ val RussianStrings = Strings(
     spatialAudioTitle = "OnePlus 3D Audio",
     spatialAudioSubtitle = "Объёмное звучание с эффектом пространства",
     spatialOff = "Выкл",
-    spatialFixed = "Фиксированное",
-    spatialHeadTracking = "Отслеживание головы",
+    spatialOn = "Вкл",
+    spatialHiResNote = "При включении OnePlus 3D Audio режим высокого разрешения (Hi-Res) выключается автоматически.",
     eqTitle = "Эквалайзер Sound Master",
     eqPresetBalanced = "Сбалансированный",
     eqPresetBass = "Басы",
-    eqPresetVocal = "Вокал",
-    eqPresetCustom = "Пользовательский",
+    eqPresetVocal = "Серенада",
+    eqPresetCustom = "Настраиваемый",
     eqCustomHint = "Настройте усиление полос (от −6 до +6 дБ)",
     eqReset = "Сбросить",
+    bassWaveTitle = "BassWave™",
+    bassWaveSubtitle = "Динамическое усиление глубоких басов",
+    bassWaveWeak = "Слабое",
+    bassWaveStrong = "Мощное",
     goldenSoundTitle = "Золотой профиль звука",
     goldenSoundSubtitle = "Персонализированная компенсация слуха",
     sectionGameFeatures = "Игровые функции",
@@ -431,6 +454,10 @@ val UkrainianStrings = Strings(
     modeTransparencyShort = "Прозор.",
     modeOff = "Вимк",
     modeOffShort = "Вимк",
+    ancDepthHigh = "Високий",
+    ancDepthMid = "Середній",
+    ancDepthLow = "Низький",
+    ancDepthAuto = "Авто",
     sectionDeviceControl = "Керування пристроєм",
     dualConnectionTitle = "Подвійне з'єднання",
     dualConnectionSubtitle = "Одночасне підключення до двох пристроїв",
@@ -445,15 +472,19 @@ val UkrainianStrings = Strings(
     spatialAudioTitle = "OnePlus 3D Audio",
     spatialAudioSubtitle = "Об'ємне звучання з ефектом простору",
     spatialOff = "Вимк",
-    spatialFixed = "Фіксоване",
-    spatialHeadTracking = "Відстеження голови",
+    spatialOn = "Увімк",
+    spatialHiResNote = "Під час увімкнення OnePlus 3D Audio режим високої роздільної здатності (Hi-Res) вимикається автоматично.",
     eqTitle = "Еквалайзер Sound Master",
     eqPresetBalanced = "Збалансований",
     eqPresetBass = "Баси",
-    eqPresetVocal = "Вокал",
-    eqPresetCustom = "Користувацький",
+    eqPresetVocal = "Серенада",
+    eqPresetCustom = "Настроюваний",
     eqCustomHint = "Налаштуйте підсилення смуг (від −6 до +6 дБ)",
     eqReset = "Скинути",
+    bassWaveTitle = "BassWave™",
+    bassWaveSubtitle = "Динамічне підсилення глибоких басів",
+    bassWaveWeak = "Слабке",
+    bassWaveStrong = "Потужне",
     goldenSoundTitle = "Золотий профіль звуку",
     goldenSoundSubtitle = "Персоналізована компенсація слуху",
     sectionGameFeatures = "Ігрові функції",
@@ -577,6 +608,10 @@ val EnglishStrings = Strings(
     modeTransparencyShort = "Transp.",
     modeOff = "Off",
     modeOffShort = "Off",
+    ancDepthHigh = "High",
+    ancDepthMid = "Moderate",
+    ancDepthLow = "Low",
+    ancDepthAuto = "Auto",
     sectionDeviceControl = "Device control",
     dualConnectionTitle = "Dual connection",
     dualConnectionSubtitle = "Connect to two devices simultaneously",
@@ -591,15 +626,19 @@ val EnglishStrings = Strings(
     spatialAudioTitle = "OnePlus 3D Audio",
     spatialAudioSubtitle = "Spatial soundstage effect",
     spatialOff = "Off",
-    spatialFixed = "Fixed",
-    spatialHeadTracking = "Head tracking",
+    spatialOn = "On",
+    spatialHiResNote = "Hi-Res mode is automatically turned off when OnePlus 3D Audio is enabled.",
     eqTitle = "Sound Master EQ",
     eqPresetBalanced = "Balanced",
     eqPresetBass = "Bass",
-    eqPresetVocal = "Vocal",
+    eqPresetVocal = "Serenade",
     eqPresetCustom = "Custom",
     eqCustomHint = "Adjust band gain (−6 to +6 dB)",
     eqReset = "Reset",
+    bassWaveTitle = "BassWave™",
+    bassWaveSubtitle = "Dynamic enhancement for deep bass",
+    bassWaveWeak = "Weak",
+    bassWaveStrong = "Strong",
     goldenSoundTitle = "Golden Sound",
     goldenSoundSubtitle = "Personalized hearing compensation profile",
     sectionGameFeatures = "Game features",

@@ -14,22 +14,31 @@ enum class NoiseControlMode {
     OFF
 }
 
+enum class AncDepth {
+    HIGH,
+    MID,
+    LOW,
+    AUTO
+}
+
 enum class SpatialAudioMode {
     OFF,
-    FIXED,
-    HEAD_TRACKING
+    ON
 }
 
 enum class EqPreset(val defaultBands: List<Int>) {
     BALANCED(listOf(0, 0, 0, 0, 0, 0)),
+    VOCAL(listOf(-1, 0, 3, 4, 2, 0)), // "Серенада" in HeyMelody (0x01)
     BASS(listOf(5, 4, 1, 0, 1, 2)),
-    VOCAL(listOf(-1, 0, 3, 4, 2, 0)),
     CUSTOM(listOf(0, 0, 0, 0, 0, 0));
 
     companion object {
-        val BAND_LABELS = listOf("60 Hz", "230 Hz", "910 Hz", "3.6 kHz", "7.5 kHz", "14 kHz")
+        val BAND_LABELS = listOf("62 Hz", "250 Hz", "1 kHz", "4 kHz", "8 kHz", "16 kHz")
+        val BAND_FREQS_HZ = listOf(62, 250, 1000, 4000, 8000, 16000)
         const val MIN_DB = -6
         const val MAX_DB = 6
+        const val BASSWAVE_MIN = -5
+        const val BASSWAVE_MAX = 5
     }
 }
 
@@ -163,6 +172,7 @@ data class BudsState(
     val rightPlacement: PodPlacement = PodPlacement.UNKNOWN,
     // Noise control
     val noiseControlMode: NoiseControlMode = NoiseControlMode.ANC,
+    val ancDepth: AncDepth = AncDepth.AUTO,
     // Connectivity
     val dualConnectionEnabled: Boolean = false,
     val connectedDevices: List<String> = emptyList(),
@@ -172,6 +182,8 @@ data class BudsState(
     val spatialAudioMode: SpatialAudioMode = SpatialAudioMode.OFF,
     val eqPreset: EqPreset = EqPreset.BALANCED,
     val customEqBands: List<Int> = EqPreset.BALANCED.defaultBands,
+    val bassWaveEnabled: Boolean = false,
+    val bassWaveLevel: Int = 2,
     val goldenSoundEnabled: Boolean = false,
     // Game mode
     val gameModeEnabled: Boolean = false,

@@ -15,6 +15,7 @@ import android.media.AudioTrack
 import android.os.SystemClock
 import android.view.KeyEvent
 import com.pixelpods.app.PopupActivity
+import com.pixelpods.app.protocol.AncDepth
 import com.pixelpods.app.protocol.BudsState
 import com.pixelpods.app.protocol.ConnectionSource
 import com.pixelpods.app.protocol.EqPreset
@@ -60,11 +61,14 @@ object BudsRepository {
     private const val KEY_LAST_DEVICE_NAME = "last_device_name"
     private const val KEY_APP_LANGUAGE = "app_language"
     private const val KEY_NOISE_MODE = "noise_mode"
+    private const val KEY_ANC_DEPTH = "anc_depth"
     private const val KEY_DUAL_CONNECTION = "dual_connection"
     private const val KEY_HI_RES = "hi_res_enabled"
     private const val KEY_SPATIAL_MODE = "spatial_audio_mode"
     private const val KEY_EQ_PRESET = "eq_preset"
     private const val KEY_EQ_CUSTOM_BANDS = "eq_custom_bands"
+    private const val KEY_BASSWAVE_ENABLED = "basswave_enabled"
+    private const val KEY_BASSWAVE_LEVEL = "basswave_level"
     private const val KEY_GOLDEN_SOUND = "golden_sound_enabled"
     private const val KEY_GAME_MODE = "game_mode_enabled"
     private const val KEY_DEMO_MODE = "demo_mode_enabled"
@@ -111,9 +115,12 @@ object BudsRepository {
         val savedUpdatedMs = prefs.getLong(KEY_LAST_UPDATED_MS, 0L)
         val savedName = prefs.getString(KEY_LAST_DEVICE_NAME, null)?.takeIf { it.isNotBlank() }
         val savedNoise = enumByNameOrDefault(prefs.getString(KEY_NOISE_MODE, null), NoiseControlMode.ANC)
+        val savedAncDepth = enumByNameOrDefault(prefs.getString(KEY_ANC_DEPTH, null), AncDepth.AUTO)
         val savedSpatial = enumByNameOrDefault(prefs.getString(KEY_SPATIAL_MODE, null), SpatialAudioMode.OFF)
         val savedEqPreset = enumByNameOrDefault(prefs.getString(KEY_EQ_PRESET, null), EqPreset.BALANCED)
         val savedEqBands = parseEqBands(prefs.getString(KEY_EQ_CUSTOM_BANDS, null))
+        val savedBassWaveEnabled = prefs.getBoolean(KEY_BASSWAVE_ENABLED, false)
+        val savedBassWaveLevel = prefs.getInt(KEY_BASSWAVE_LEVEL, 2).coerceIn(EqPreset.BASSWAVE_MIN, EqPreset.BASSWAVE_MAX)
         val savedDemo = prefs.getBoolean(KEY_DEMO_MODE, false)
 
         _demoModeEnabled.value = savedDemo
@@ -127,12 +134,15 @@ object BudsRepository {
                 caseBattery = savedCase,
                 lastUpdatedMs = savedUpdatedMs,
                 noiseControlMode = savedNoise,
+                ancDepth = savedAncDepth,
                 dualConnectionEnabled = prefs.getBoolean(KEY_DUAL_CONNECTION, false),
                 hiResEnabled = prefs.getBoolean(KEY_HI_RES, false),
                 onePlus3dAudioEnabled = savedSpatial != SpatialAudioMode.OFF,
                 spatialAudioMode = savedSpatial,
                 eqPreset = savedEqPreset,
                 customEqBands = savedEqBands,
+                bassWaveEnabled = savedBassWaveEnabled,
+                bassWaveLevel = savedBassWaveLevel,
                 goldenSoundEnabled = prefs.getBoolean(KEY_GOLDEN_SOUND, false),
                 gameModeEnabled = prefs.getBoolean(KEY_GAME_MODE, false),
                 leftGestures = loadGestureConfig(isLeft = true),
@@ -417,6 +427,20 @@ object BudsRepository {
         }
     }
 
+    fun setAncDepth(depth: AncDepth) {
+        prefs.edit().putString(KEY_ANC_DEPTH, depth.name).apply()
+        _state.update { it.copy(noiseControlMode = NoiseControlMode.ANC, ancDepth = depth) }
+        if (!_state.value.isDemoMode) {
+            scope.launch {
+                val client = btClient ?: return@launch
+                client.sendPacket(
+                    bytes = OnePlusProtocol.encodeSetAncDepth(depth, client.nextSeq()),
+                    label = "setAncDepth($depth)"
+                )
+            }
+        }
+    }
+
     fun setDualConnectionEnabled(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_DUAL_CONNECTION, enabled).apply()
         _state.update { current ->
@@ -432,8 +456,9 @@ object BudsRepository {
         }
         if (!_state.value.isDemoMode) {
             scope.launch {
-                btClient?.sendPacket(
-                    bytes = OnePlusProtocol.encodeSetDualConnection(enabled),
+                val client = btClient ?: return@launch
+                client.sendPacket(
+                    bytes = OnePlusProtocol.encodeSetDualConnection(enabled, client.nextSeq()),
                     label = "setDualConnection($enabled)"
                 )
             }
@@ -445,8 +470,9 @@ object BudsRepository {
         _state.update { it.copy(hiResEnabled = enabled) }
         if (!_state.value.isDemoMode) {
             scope.launch {
-                btClient?.sendPacket(
-                    bytes = OnePlusProtocol.encodeSetHiRes(enabled),
+                val client = btClient ?: return@launch
+                client.sendPacket(
+                    bytes = OnePlusProtocol.encodeSetHiRes(enabled, client.nextSeq()),
                     label = "setHiRes($enabled)"
                 )
             }
@@ -455,19 +481,33 @@ object BudsRepository {
 
     fun setSpatialAudioMode(mode: SpatialAudioMode) {
         val enabled = mode != SpatialAudioMode.OFF
-        prefs.edit().putString(KEY_SPATIAL_MODE, mode.name).apply()
+        val editor = prefs.edit().putString(KEY_SPATIAL_MODE, mode.name)
+        if (enabled && _state.value.hiResEnabled) {
+            // HeyMelody automatically disables Hi-Res when enabling OnePlus 3D Audio
+            editor.putBoolean(KEY_HI_RES, false)
+        }
+        editor.apply()
         _state.update {
             it.copy(
                 onePlus3dAudioEnabled = enabled,
-                spatialAudioMode = mode
+                spatialAudioMode = mode,
+                hiResEnabled = if (enabled) false else it.hiResEnabled
             )
         }
         if (!_state.value.isDemoMode) {
             scope.launch {
-                btClient?.sendPacket(
-                    bytes = OnePlusProtocol.encodeSet3dAudio(enabled, mode),
+                val client = btClient ?: return@launch
+                client.sendPacket(
+                    bytes = OnePlusProtocol.encodeSet3dAudio(enabled, mode, client.nextSeq()),
                     label = "set3dAudio($enabled, $mode)"
                 )
+                if (enabled) {
+                    delay(40)
+                    client.sendPacket(
+                        bytes = OnePlusProtocol.encodeSetHiRes(false, client.nextSeq()),
+                        label = "setHiRes(false_for_3d)"
+                    )
+                }
             }
         }
     }
@@ -478,8 +518,9 @@ object BudsRepository {
         if (!_state.value.isDemoMode) {
             val bands = if (preset == EqPreset.CUSTOM) _state.value.customEqBands else preset.defaultBands
             scope.launch {
-                btClient?.sendPacket(
-                    bytes = OnePlusProtocol.encodeSetEq(preset, bands),
+                val client = btClient ?: return@launch
+                client.sendPacket(
+                    bytes = OnePlusProtocol.encodeSetEq(preset, bands, client.nextSeq()),
                     label = "setEq($preset)"
                 )
             }
@@ -507,9 +548,39 @@ object BudsRepository {
         }
         if (!_state.value.isDemoMode) {
             scope.launch {
-                btClient?.sendPacket(
-                    bytes = OnePlusProtocol.encodeSetEq(EqPreset.CUSTOM, updated),
-                    label = "setEq(CUSTOM, $updated)"
+                val client = btClient ?: return@launch
+                client.sendPacket(
+                    bytes = OnePlusProtocol.encodeSetCustomEq(updated, isNew = false, seq = client.nextSeq()),
+                    label = "setCustomEq($updated)"
+                )
+            }
+        }
+    }
+
+    fun setBassWaveEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_BASSWAVE_ENABLED, enabled).apply()
+        _state.update { it.copy(bassWaveEnabled = enabled) }
+        if (!_state.value.isDemoMode) {
+            scope.launch {
+                val client = btClient ?: return@launch
+                client.sendPacket(
+                    bytes = OnePlusProtocol.encodeSetBassWaveEnabled(enabled, client.nextSeq()),
+                    label = "setBassWaveEnabled($enabled)"
+                )
+            }
+        }
+    }
+
+    fun setBassWaveLevel(level: Int) {
+        val clamped = level.coerceIn(EqPreset.BASSWAVE_MIN, EqPreset.BASSWAVE_MAX)
+        prefs.edit().putInt(KEY_BASSWAVE_LEVEL, clamped).apply()
+        _state.update { it.copy(bassWaveLevel = clamped) }
+        if (!_state.value.isDemoMode) {
+            scope.launch {
+                val client = btClient ?: return@launch
+                client.sendPacket(
+                    bytes = OnePlusProtocol.encodeSetBassWaveLevel(clamped, client.nextSeq()),
+                    label = "setBassWaveLevel($clamped)"
                 )
             }
         }
@@ -529,8 +600,9 @@ object BudsRepository {
         }
         if (!_state.value.isDemoMode) {
             scope.launch {
-                btClient?.sendPacket(
-                    bytes = OnePlusProtocol.encodeSetEq(EqPreset.BALANCED, zeros),
+                val client = btClient ?: return@launch
+                client.sendPacket(
+                    bytes = OnePlusProtocol.encodeSetEq(EqPreset.BALANCED, zeros, client.nextSeq()),
                     label = "setEq(BALANCED)"
                 )
             }
@@ -542,8 +614,9 @@ object BudsRepository {
         _state.update { it.copy(goldenSoundEnabled = enabled) }
         if (!_state.value.isDemoMode) {
             scope.launch {
-                btClient?.sendPacket(
-                    bytes = OnePlusProtocol.encodeSetGoldenSound(enabled),
+                val client = btClient ?: return@launch
+                client.sendPacket(
+                    bytes = OnePlusProtocol.encodeSetGoldenSound(enabled, client.nextSeq()),
                     label = "setGoldenSound($enabled)"
                 )
             }
@@ -555,8 +628,9 @@ object BudsRepository {
         _state.update { it.copy(gameModeEnabled = enabled) }
         if (!_state.value.isDemoMode) {
             scope.launch {
-                btClient?.sendPacket(
-                    bytes = OnePlusProtocol.encodeSetGameMode(enabled),
+                val client = btClient ?: return@launch
+                client.sendPacket(
+                    bytes = OnePlusProtocol.encodeSetGameMode(enabled, client.nextSeq()),
                     label = "setGameMode($enabled)"
                 )
             }
@@ -565,17 +639,21 @@ object BudsRepository {
 
     fun setTouchHoldModes(isLeft: Boolean, modes: Set<NoiseControlMode>) {
         if (modes.size < 2) return
-        saveTouchHoldModes(isLeft, modes)
-        _state.update { current ->
-            if (isLeft) current.copy(leftTouchHoldModes = modes)
-            else current.copy(rightTouchHoldModes = modes)
+        // Confirmed in HeyMelody: OnePlus Buds 4 uses a single global Touch & Hold cycle mask for both earbuds
+        saveTouchHoldModes(isLeft = true, modes = modes)
+        saveTouchHoldModes(isLeft = false, modes = modes)
+        _state.update {
+            it.copy(
+                leftTouchHoldModes = modes,
+                rightTouchHoldModes = modes
+            )
         }
         if (!_state.value.isDemoMode) {
             scope.launch {
                 val client = btClient ?: return@launch
                 client.sendPacket(
                     bytes = OnePlusProtocol.encodeSetTouchHoldModes(isLeft, modes, client.nextSeq()),
-                    label = "setTouchHoldModes(${if (isLeft) "L" else "R"}, $modes)"
+                    label = "setTouchHoldModes($modes)"
                 )
             }
         }
@@ -612,6 +690,15 @@ object BudsRepository {
     fun setAutoPauseEnabled(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_AUTO_PAUSE, enabled).apply()
         _state.update { it.copy(autoPauseEnabled = enabled) }
+        if (!_state.value.isDemoMode) {
+            scope.launch {
+                val client = btClient ?: return@launch
+                client.sendPacket(
+                    bytes = OnePlusProtocol.encodeSetAutoPause(enabled, client.nextSeq()),
+                    label = "setAutoPause($enabled)"
+                )
+            }
+        }
     }
 
     fun setPopupEnabled(enabled: Boolean) {
@@ -741,8 +828,16 @@ object BudsRepository {
             }
 
             is OnePlusEvent.NoiseModeUpdate -> {
-                prefs.edit().putString(KEY_NOISE_MODE, event.mode.name).apply()
-                _state.update { it.copy(noiseControlMode = event.mode, lastUpdatedMs = now) }
+                val editor = prefs.edit().putString(KEY_NOISE_MODE, event.mode.name)
+                event.ancDepth?.let { editor.putString(KEY_ANC_DEPTH, it.name) }
+                editor.apply()
+                _state.update {
+                    it.copy(
+                        noiseControlMode = event.mode,
+                        ancDepth = event.ancDepth ?: it.ancDepth,
+                        lastUpdatedMs = now
+                    )
+                }
             }
 
             is OnePlusEvent.ConnectedDevicesUpdate -> {
@@ -788,6 +883,21 @@ object BudsRepository {
                 }
             }
 
+            is OnePlusEvent.BassWaveEnableUpdate -> {
+                prefs.edit().putBoolean(KEY_BASSWAVE_ENABLED, event.enabled).apply()
+                _state.update { it.copy(bassWaveEnabled = event.enabled, lastUpdatedMs = now) }
+            }
+
+            is OnePlusEvent.BassWaveLevelUpdate -> {
+                prefs.edit().putInt(KEY_BASSWAVE_LEVEL, event.level).apply()
+                _state.update { it.copy(bassWaveLevel = event.level, lastUpdatedMs = now) }
+            }
+
+            is OnePlusEvent.AutoPauseUpdate -> {
+                prefs.edit().putBoolean(KEY_AUTO_PAUSE, event.enabled).apply()
+                _state.update { it.copy(autoPauseEnabled = event.enabled, lastUpdatedMs = now) }
+            }
+
             is OnePlusEvent.GoldenSoundUpdate -> {
                 prefs.edit().putBoolean(KEY_GOLDEN_SOUND, event.enabled).apply()
                 _state.update { it.copy(goldenSoundEnabled = event.enabled, lastUpdatedMs = now) }
@@ -798,7 +908,11 @@ object BudsRepository {
                 _state.update {
                     it.copy(
                         dualConnectionEnabled = event.enabled,
-                        connectedDevices = event.connectedDevices,
+                        connectedDevices = if (event.connectedDevices.isNotEmpty()) {
+                            event.connectedDevices
+                        } else {
+                            it.connectedDevices
+                        },
                         lastUpdatedMs = now
                     )
                 }

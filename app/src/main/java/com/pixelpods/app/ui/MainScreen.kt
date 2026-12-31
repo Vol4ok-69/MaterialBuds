@@ -114,6 +114,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.pixelpods.app.protocol.AncDepth
 import com.pixelpods.app.protocol.BudsState
 import com.pixelpods.app.protocol.ConnectionSource
 import com.pixelpods.app.protocol.EqPreset
@@ -169,11 +170,14 @@ fun MainScreen(
     onReconnect: () -> Unit,
     onDisconnect: () -> Unit,
     onNoiseControlModeChange: (NoiseControlMode) -> Unit,
+    onAncDepthChange: (AncDepth) -> Unit,
     onDualConnectionChange: (Boolean) -> Unit,
     onHiResChange: (Boolean) -> Unit,
     onSpatialAudioModeChange: (SpatialAudioMode) -> Unit,
     onEqPresetChange: (EqPreset) -> Unit,
     onCustomEqBandChange: (Int, Int) -> Unit,
+    onBassWaveEnabledChange: (Boolean) -> Unit,
+    onBassWaveLevelChange: (Int) -> Unit,
     onResetEq: () -> Unit,
     onGoldenSoundChange: (Boolean) -> Unit,
     onGameModeChange: (Boolean) -> Unit,
@@ -317,6 +321,7 @@ fun MainScreen(
                         onRequestOverlayPermission = onRequestOverlayPermission,
                         onRequestBatteryOptimization = onRequestBatteryOptimization,
                         onNoiseControlModeChange = onNoiseControlModeChange,
+                        onAncDepthChange = onAncDepthChange,
                         onOpenDualConnection = { showDualConnectionSheet = true },
                         onHiResChange = onHiResChange,
                         onOpenSpatialAudio = { showSpatialAudioSheet = true },
@@ -391,8 +396,12 @@ fun MainScreen(
         EqualizerSheet(
             preset = state.eqPreset,
             bands = state.activeEqBands,
+            bassWaveEnabled = state.bassWaveEnabled,
+            bassWaveLevel = state.bassWaveLevel,
             onPresetChange = onEqPresetChange,
             onBandChange = onCustomEqBandChange,
+            onBassWaveEnabledChange = onBassWaveEnabledChange,
+            onBassWaveLevelChange = onBassWaveLevelChange,
             onReset = onResetEq,
             onDismiss = { showEqSheet = false }
         )
@@ -437,6 +446,7 @@ private fun DeviceTabContent(
     onRequestOverlayPermission: () -> Unit,
     onRequestBatteryOptimization: () -> Unit,
     onNoiseControlModeChange: (NoiseControlMode) -> Unit,
+    onAncDepthChange: (AncDepth) -> Unit,
     onOpenDualConnection: () -> Unit,
     onHiResChange: (Boolean) -> Unit,
     onOpenSpatialAudio: () -> Unit,
@@ -588,6 +598,39 @@ private fun DeviceTabContent(
                                 )
                                 Text(
                                     text = s.noiseShortLabel(mode),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+                if (state.noiseControlMode == NoiseControlMode.ANC) {
+                    val depths = AncDepth.entries
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)
+                    ) {
+                        depths.forEachIndexed { index, depth ->
+                            val isSelected = state.ancDepth == depth
+                            ToggleButton(
+                                checked = isSelected,
+                                onCheckedChange = { onAncDepthChange(depth) },
+                                shapes = when (index) {
+                                    0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                                    depths.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                                    else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+                                },
+                                colors = ToggleButtonDefaults.tonalToggleButtonColors(),
+                                contentPadding = PaddingValues(vertical = 8.dp, horizontal = 4.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .semantics { role = Role.RadioButton }
+                            ) {
+                                Text(
+                                    text = s.ancDepthLabel(depth),
                                     style = MaterialTheme.typography.labelSmall,
                                     maxLines = 1,
                                     softWrap = false,
@@ -1671,6 +1714,11 @@ private fun SpatialAudioSheet(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            Text(
+                text = s.spatialHiResNote,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 SpatialAudioMode.entries.forEachIndexed { index, mode ->
                     val isSelected = selectedMode == mode
@@ -1723,8 +1771,12 @@ private fun SpatialAudioSheet(
 private fun EqualizerSheet(
     preset: EqPreset,
     bands: List<Int>,
+    bassWaveEnabled: Boolean,
+    bassWaveLevel: Int,
     onPresetChange: (EqPreset) -> Unit,
     onBandChange: (Int, Int) -> Unit,
+    onBassWaveEnabledChange: (Boolean) -> Unit,
+    onBassWaveLevelChange: (Int) -> Unit,
     onReset: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -1791,6 +1843,61 @@ private fun EqualizerSheet(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+
+            Surface(
+                shape = RoundedCornerShape(24.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(s.bassWaveTitle, style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                text = s.bassWaveSubtitle,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = bassWaveEnabled,
+                            onCheckedChange = onBassWaveEnabledChange
+                        )
+                    }
+                    if (bassWaveEnabled) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = s.bassWaveWeak,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Slider(
+                                value = bassWaveLevel.toFloat(),
+                                onValueChange = { onBassWaveLevelChange(it.roundToInt()) },
+                                valueRange = EqPreset.BASSWAVE_MIN.toFloat()..EqPreset.BASSWAVE_MAX.toFloat(),
+                                steps = EqPreset.BASSWAVE_MAX - EqPreset.BASSWAVE_MIN - 1,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                text = s.bassWaveStrong,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
 
             Surface(
                 shape = RoundedCornerShape(24.dp),
