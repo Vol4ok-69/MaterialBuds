@@ -1,79 +1,57 @@
-# MaterialPods
+# MaterialBuds
 
-An Android companion app for Apple AirPods. It uses Material 3 Expressive, Dynamic Color, and Google Sans Flex. I built and tested it on a Google Pixel 9 (Android 17) with AirPods 4 (no ANC). No root is required.
+An Android companion app for **OnePlus Buds 4** built with Kotlin, Jetpack Compose, **Material 3 Expressive** (Google Sans Flex, Dynamic Color), Glance widgets, a Quick Settings tile, and a Fast Pair-style popup. Forked from MaterialPods and adapted to the native OnePlus `enco link` RFCOMM protocol. No root is required.
 
-## Screenshots
+## Supported Features (OnePlus Buds 4)
 
-| Main screen | Widget & Fast Pair popup | Notification |
-| :---: | :---: | :---: |
-| <img src="screenshots/main.jpg" width="240" alt="Main screen" /> | <img src="screenshots/popup-widget.jpg" width="240" alt="Widget and Fast Pair popup" /> | <img src="screenshots/notification.jpg" width="240" alt="Status bar notification" /> |
+- **Battery & charging** (`1%` resolution): Left, Right, and Charging Case with placement detection (`In ear`, `Out of ear`, `In case`) and charging flag decoding (`0x80` bit).
+- **Audio-reactive battery wave**: `LinearWavyProgressIndicator` animates smoothly both while charging and while media/game/assistant audio is playing on connected earbuds out of the case.
+- **Noise control**: Noise Cancellation (`High`, `Mid`, `Low`, `Auto`), Adaptive, Transparency, and Off.
+- **Device management**: Dual Connection toggle with live connected-device list, firmware version display, renaming, and manual reconnect.
+- **Audio effects**:
+  - Hi-Res mode (`LHDC 5.0` toggle);
+  - OnePlus 3D Audio (`Off` / `On`, automatically disables Hi-Res when enabled);
+  - Sound Master EQ (`Balanced`, `Serenade`, `Bass`, and 6-band `Custom` EQ `62 Hz – 16 kHz`, `−6..+6 dB`) plus **BassWave™** dynamic bass (`-5..+5`);
+  - Golden Sound toggle (uses calibration stored on the earbuds).
+- **Gaming & utility**: Low-latency Game Mode, Auto-Pause/Resume on ear removal, and per-channel Find Earbuds tone.
+- **Touch controls (Gestures)**: Separate Left/Right settings for Single tap, Double tap, Triple tap, Slide (`Volume` / `Switch track` / `None`), Touch & Hold noise-control cycle (global mask, 2–4 modes), and in-call Double tap / Long press.
+- **Android integration**: Glance home screen widgets (`1x1`, `2x1`, `2x2`, `2x3`, `2x4`), Quick Settings tile, ongoing battery notification, and Fast Pair-style overlay popup.
+- **Languages**: Russian, Ukrainian, and English (`Auto` follows system locale, with override in the developer console).
 
-## What it does
+## Protocol (`enco link`)
 
-- Reads 1% battery levels, charging state, ear detection, and metadata over classic Bluetooth L2CAP (Apple Accessory Protocol, PSM `0x1001`). When L2CAP isn't available, it falls back to BLE advertisements (10% steps).
-- Auto-detects the AirPods model via BLE model ID and AAP `0x1D` metadata (model number, case/left/right serial numbers, firmware string).
-- Noise control modes (Off, Transparency, Adaptive, ANC), Conversation Awareness, and Adaptive Volume on models that support them.
-- Auto-pause/resume when you take a bud out, microphone selection (Auto / Left / Right), renaming (up to 20 chars), and per-channel Find AirPods sound.
-- Fast Pair-style popup when you open the case.
-- Glance home screen widget in `1x1`, `2x1`, `2x2`, `2x3`, and `2x4` sizes, a Quick Settings tile, and an optional status bar notification.
-- Comes in English, Russian, and Ukrainian. By default it follows the system language, with a manual override in the developer console.
+Communicates over classic Bluetooth RFCOMM/SPP on the verified OnePlus `enco link` service:
 
-## Model support
+- **Service UUID**: `0000079a-d102-11e1-9b23-00025b00a5a5` (RFCOMM channel `15`)
+- **Framing**: `[0xAA] [remainingLen: LEB128] [0x00, 0x00] [category] [cmdType] [seq] [payloadLen: u16 LE] [payload]` (no CRC)
+- **Fallback**: Reads standard Android Bluetooth `METADATA_UNTETHERED_*` battery/charging values when RFCOMM is unavailable.
+- **Tested on**: Google Pixel 10 Pro XL with OnePlus Buds 4 (firmware `138.138.105`).
 
-| Model | Detection | Icons | Tested on hardware |
-| --- | --- | --- | --- |
-| AirPods 1 / 2 | BLE + `0x1D` | Yes | No |
-| AirPods 3 | BLE + `0x1D` | Yes | No |
-| AirPods 4 (no ANC) | BLE + `0x1D` | Yes | Yes (`A3053`) |
-| AirPods 4 (ANC) | BLE + `0x1D` | Yes | No |
-| AirPods 5 / Wireless | `0x1D` (BLE fallback) | Yes | No |
-| AirPods Pro 1 | BLE + `0x1D` | Yes | No |
-| AirPods Pro 2 (Lightning / USB-C) | BLE + `0x1D` | Yes | No |
-| AirPods Pro 3 | BLE + `0x1D` | Yes | No |
+## Installation Notes (Android 15+)
 
-I only have AirPods 4 without ANC, so the other models and noise control packets are based on the open AAP specs in LibrePods and AAP-Protocol-Definition. If you have another model and something breaks, open an issue with the logs from the app.
+When sideloading outside Google Play, Android blocks **Display over other apps** by default ("Restricted settings"). To enable the Fast Pair popup:
 
-## Installation notes (Android 15+)
+1. Open **Settings → Apps → MaterialBuds**.
+2. Tap the three-dot menu and select **Allow restricted settings**.
+3. Enable **Display over other apps**.
 
-When sideloading an APK outside Google Play, Android blocks **Display over other apps** by default ("Restricted settings"). To turn on the Fast Pair popup:
+## Developer Console
 
-1. Open **Settings > Apps > MaterialPods**.
-2. Tap the three-dot menu in the top-right corner and select **Allow restricted settings**.
-3. Go back to **Display over other apps** and enable it.
+Long-press the connection status pill in the top-right corner of the app to open the diagnostic sheet:
 
-For reliable background auto-pause with the screen off, also allow unrestricted battery usage when the app prompts for it.
+- Inspect discovered SDP UUIDs and live `TX`/`RX` hex packets on `enco link`;
+- Copy logs to clipboard;
+- Override the interface language (`Auto`, `RU`, `UK`, `EN`);
+- Enable local OnePlus Buds 4 demo preview without connected earbuds.
 
-## Developer console & bug reports
+## Requirements & Building
 
-Long-press the connection status pill in the top-right corner of the main screen to open the hidden console. From there you can:
-
-- Inspect raw AAP/BLE logs and copy them to the clipboard for bug reports.
-- Override the app language (`Auto`, `RU`, `UK`, `EN`).
-- Preview the UI and icons for other AirPods models locally without sending Bluetooth commands.
-
-## Limitations
-
-- Spatial Audio rendering and AirPods Pro 3 heart rate are not available on Android over standard APIs.
-- Playing sound inside a closed charging case is not supported (and non-ANC AirPods 4 cases have no speaker).
-- Non-Pixel phones or older Android versions may block unprivileged classic L2CAP sockets; on those devices the app falls back to BLE battery readings.
-
-## Building
-
-Requires JDK 17, Android SDK 36, and Gradle 8.13:
+- `minSdk`: 31 (Android 12+)
+- `JDK`: 21 (or 17+), Android SDK 36, Gradle 9.1
 
 ```bash
-gradle assembleRelease
+gradle assembleDebug
 ```
-
-The app uses `HiddenApiBypass` to open classic L2CAP sockets (`createL2capSocket(0x1001)`). Release builds are shrunk with R8.
-
-## Support
-
-If you find this useful: [CloudTips](https://pay.cloudtips.ru/p/ff89901a)
-
-## Disclaimer
-
-Unofficial open-source project. Not affiliated with Apple Inc. AirPods is a trademark of Apple Inc.
 
 ## License
 
