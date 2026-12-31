@@ -11,7 +11,10 @@ import android.content.SharedPreferences
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioManager
+import android.media.AudioPlaybackConfiguration
 import android.media.AudioTrack
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.view.KeyEvent
 import com.pixelpods.app.PopupActivity
@@ -101,6 +104,8 @@ object BudsRepository {
     private var findToken: Long = 0L
     @Volatile
     private var savedMediaVolume: Int? = null
+    private var audioManagerRef: AudioManager? = null
+    private var playbackCallback: AudioManager.AudioPlaybackCallback? = null
 
     private val timeFormat = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
 
@@ -275,6 +280,7 @@ object BudsRepository {
     @SuppressLint("MissingPermission")
     fun startMonitoring() {
         if (!initialized) return
+        registerAudioPlaybackCallback()
         if (_state.value.isDemoMode) {
             appendLog("Запуск в демо-режиме OnePlus Buds 4")
             return
@@ -303,8 +309,54 @@ object BudsRepository {
     }
 
     fun stopMonitoring() {
+        unregisterAudioPlaybackCallback()
         btClient?.disconnect(notify = false)
         stopFindSound()
+    }
+
+    private fun registerAudioPlaybackCallback() {
+        val am = appContext.getSystemService(AudioManager::class.java) ?: return
+        if (playbackCallback == null) {
+            val cb = object : AudioManager.AudioPlaybackCallback() {
+                override fun onPlaybackConfigChanged(configs: MutableList<AudioPlaybackConfiguration>) {
+                    updateAudioPlaybackState(am, configs)
+                }
+            }
+            playbackCallback = cb
+            audioManagerRef = am
+            runCatching { am.registerAudioPlaybackCallback(cb, Handler(Looper.getMainLooper())) }
+        }
+        updateAudioPlaybackState(am, runCatching { am.activePlaybackConfigurations }.getOrNull())
+    }
+
+    private fun unregisterAudioPlaybackCallback() {
+        val cb = playbackCallback ?: return
+        val am = audioManagerRef
+        playbackCallback = null
+        audioManagerRef = null
+        if (am != null) {
+            runCatching { am.unregisterAudioPlaybackCallback(cb) }
+        }
+        _state.update { it.copy(isAudioPlaying = false) }
+    }
+
+    private fun updateAudioPlaybackState(
+        am: AudioManager? = audioManagerRef ?: appContext.getSystemService(AudioManager::class.java),
+        configs: List<AudioPlaybackConfiguration>? = runCatching { am?.activePlaybackConfigurations }.getOrNull()
+    ) {
+        if (findActive) {
+            _state.update { if (it.isAudioPlaying) it.copy(isAudioPlaying = false) else it }
+            return
+        }
+        val musicActive = runCatching { am?.isMusicActive == true }.getOrDefault(false)
+        val hasRelevantConfig = configs.orEmpty().any { cfg ->
+            val usage = cfg.audioAttributes.usage
+            usage == AudioAttributes.USAGE_MEDIA ||
+                usage == AudioAttributes.USAGE_GAME ||
+                usage == AudioAttributes.USAGE_ASSISTANT
+        }
+        val playing = musicActive || hasRelevantConfig
+        _state.update { if (it.isAudioPlaying != playing) it.copy(isAudioPlaying = playing) else it }
     }
 
     @SuppressLint("MissingPermission")
@@ -324,6 +376,7 @@ object BudsRepository {
             )
         }
         applyStandardBatteryFallback(device)
+        updateAudioPlaybackState()
         btClient?.connect(device)
         maybeShowPopup()
         notifyExternalSurfaces()
@@ -747,7 +800,7 @@ object BudsRepository {
             savedMediaVolume = am.getStreamVolume(AudioManager.STREAM_MUSIC)
         }
         findActive = true
-        _state.update { it.copy(findChannel = channel) }
+        _state.update { it.copy(findChannel = channel, isAudioPlaying = false) }
         val token = System.nanoTime()
         findToken = token
         findSoundJob = scope.launch(Dispatchers.IO) {
@@ -774,6 +827,7 @@ object BudsRepository {
         if (volumeToRestore != null) {
             restoreVolumeReliably(volumeToRestore)
         }
+        updateAudioPlaybackState()
     }
 
     fun showFastPairNow() {
@@ -1136,9 +1190,7 @@ object BudsRepository {
             if (am != null && findActive && findToken == token) {
                 runCatching { am.setStreamVolume(AudioManager.STREAM_MUSIC, startVol, 0) }
             }
-            val leftGain = if (channel == FindChannel.LEFT) 1.0f else 0.0f
-            val rightGain = if (channel == FindChannel.RIGHT) 1.0f else 0.0f
-            runCatching { track.setStereoVolume(leftGain, rightGain) }
+            // Stereo L/R isolation is already strictly enforced by interleaved samples in buildTone().
             runCatching { track.flush() }
             track.play()
             var cycle = 0

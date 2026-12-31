@@ -517,6 +517,7 @@ private fun DeviceTabContent(
                         level = state.leftBattery,
                         isCharging = state.leftCharging,
                         placement = state.leftPlacement,
+                        isAudioPlaying = state.isAudioPlaying,
                         modifier = Modifier.weight(1f)
                     )
                     PodBatteryCard(
@@ -526,6 +527,7 @@ private fun DeviceTabContent(
                         level = state.rightBattery,
                         isCharging = state.rightCharging,
                         placement = state.rightPlacement,
+                        isAudioPlaying = state.isAudioPlaying,
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -1174,6 +1176,7 @@ private fun PodBatteryCard(
     level: Int?,
     isCharging: Boolean,
     placement: PodPlacement,
+    isAudioPlaying: Boolean,
     modifier: Modifier = Modifier
 ) {
     val animatedLevel by animateIntAsState(
@@ -1185,6 +1188,12 @@ private fun PodBatteryCard(
         targetValue = (level ?: 0) / 100f,
         animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
         label = "podProgress"
+    )
+    val showWave = isCharging || (isAudioPlaying && level != null && placement != PodPlacement.IN_CASE)
+    val animatedAmplitude by animateFloatAsState(
+        targetValue = if (showWave) 0.9f else 0f,
+        animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
+        label = "podWaveAmp"
     )
 
     val containerColor = if (level != null) {
@@ -1256,7 +1265,7 @@ private fun PodBatteryCard(
                     .height(10.dp),
                 color = MaterialTheme.colorScheme.primary,
                 trackColor = onContainerColor.copy(alpha = 0.16f),
-                amplitude = { if (isCharging) 0.9f else 0f }
+                amplitude = { animatedAmplitude }
             )
 
             val placementLabel = LocalAppStrings.current.placementLabel(placement)
@@ -1293,6 +1302,11 @@ private fun CaseBatteryPillCard(
         targetValue = (level ?: 0) / 100f,
         animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
         label = "caseProgress"
+    )
+    val animatedAmplitude by animateFloatAsState(
+        targetValue = if (isCharging) 0.9f else 0f,
+        animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
+        label = "caseWaveAmp"
     )
 
     Surface(
@@ -1348,7 +1362,7 @@ private fun CaseBatteryPillCard(
                         .height(10.dp),
                     color = MaterialTheme.colorScheme.primary,
                     trackColor = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.16f),
-                    amplitude = { if (isCharging) 0.9f else 0f }
+                    amplitude = { animatedAmplitude }
                 )
             }
         }

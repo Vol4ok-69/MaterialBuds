@@ -170,6 +170,7 @@ data class BudsState(
     val caseCharging: Boolean = false,
     val leftPlacement: PodPlacement = PodPlacement.UNKNOWN,
     val rightPlacement: PodPlacement = PodPlacement.UNKNOWN,
+    val isAudioPlaying: Boolean = false,
     // Noise control
     val noiseControlMode: NoiseControlMode = NoiseControlMode.ANC,
     val ancDepth: AncDepth = AncDepth.AUTO,
