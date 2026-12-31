@@ -82,6 +82,7 @@ fun FastPairHalfSheet(
     onOpenApp: () -> Unit
 ) {
     val s = LocalAppStrings.current
+    val haptics = rememberBudsHaptics()
     val festiveMode = remember { isNewYearSeason() }
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
@@ -221,7 +222,10 @@ fun FastPairHalfSheet(
                             }
                         }
                         FilledTonalIconButton(
-                            onClick = { triggerDismiss() },
+                            onClick = {
+                                haptics.click()
+                                triggerDismiss()
+                            },
                             colors = IconButtonDefaults.filledTonalIconButtonColors(
                                 containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                                 contentColor = MaterialTheme.colorScheme.onSurfaceVariant
@@ -277,6 +281,7 @@ fun FastPairHalfSheet(
                     // Full-width Dynamic Color pill button
                     Button(
                         onClick = {
+                            haptics.click()
                             onOpenApp()
                             triggerDismiss()
                         },

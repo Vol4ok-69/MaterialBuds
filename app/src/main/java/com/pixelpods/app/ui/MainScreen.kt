@@ -102,12 +102,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -128,6 +130,7 @@ import com.pixelpods.app.ui.components.BudIcon
 import com.pixelpods.app.ui.components.BudsCaseIcon
 import com.pixelpods.app.ui.components.SnowfallBackground
 import com.pixelpods.app.ui.components.isNewYearSeason
+import com.pixelpods.app.ui.components.rememberBudsHaptics
 import com.pixelpods.app.ui.i18n.AppLanguage
 import com.pixelpods.app.ui.i18n.LocalAppStrings
 import java.text.SimpleDateFormat
@@ -193,6 +196,7 @@ fun MainScreen(
     onLanguageChange: (AppLanguage) -> Unit
 ) {
     val s = LocalAppStrings.current
+    val haptics = rememberBudsHaptics()
     val festiveMode = remember { isNewYearSeason() }
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
@@ -241,7 +245,10 @@ fun MainScreen(
                         }
                         if (!isCollapsed && selectedTab == MainTab.DEVICE) {
                             IconButton(
-                                onClick = { showRenameDialog = true },
+                                onClick = {
+                                    haptics.click()
+                                    showRenameDialog = true
+                                },
                                 modifier = Modifier.size(32.dp)
                             ) {
                                 Icon(
@@ -262,7 +269,10 @@ fun MainScreen(
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     FilledTonalIconButton(
-                        onClick = onReconnect,
+                        onClick = {
+                            haptics.click()
+                            onReconnect()
+                        },
                         modifier = Modifier.size(36.dp)
                     ) {
                         Icon(
@@ -286,13 +296,19 @@ fun MainScreen(
             ) {
                 NavigationBarItem(
                     selected = selectedTab == MainTab.DEVICE,
-                    onClick = { selectedTab = MainTab.DEVICE },
+                    onClick = {
+                        if (selectedTab != MainTab.DEVICE) haptics.segmentTick()
+                        selectedTab = MainTab.DEVICE
+                    },
                     icon = { Icon(Icons.Rounded.Headphones, contentDescription = s.tabDevice) },
                     label = { Text(s.tabDevice) }
                 )
                 NavigationBarItem(
                     selected = selectedTab == MainTab.CONTROLS,
-                    onClick = { selectedTab = MainTab.CONTROLS },
+                    onClick = {
+                        if (selectedTab != MainTab.CONTROLS) haptics.segmentTick()
+                        selectedTab = MainTab.CONTROLS
+                    },
                     icon = { Icon(Icons.Rounded.TouchApp, contentDescription = s.tabControls) },
                     label = { Text(s.tabControls) }
                 )
@@ -461,6 +477,7 @@ private fun DeviceTabContent(
     onDisconnect: () -> Unit
 ) {
     val s = LocalAppStrings.current
+    val haptics = rememberBudsHaptics()
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -506,6 +523,10 @@ private fun DeviceTabContent(
         // Battery cards (Left, Right, Charging Case)
         item {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                val leftPlacementLabel = s.placementLabel(state.leftPlacement)
+                val rightPlacementLabel = s.placementLabel(state.rightPlacement)
+                val reservePlacementSlot = leftPlacementLabel != null || rightPlacementLabel != null
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -517,6 +538,7 @@ private fun DeviceTabContent(
                         level = state.leftBattery,
                         isCharging = state.leftCharging,
                         placement = state.leftPlacement,
+                        reservePlacementSlot = reservePlacementSlot,
                         isConnected = state.isConnected,
                         isAudioPlaying = state.isAudioPlaying,
                         modifier = Modifier.weight(1f)
@@ -528,6 +550,7 @@ private fun DeviceTabContent(
                         level = state.rightBattery,
                         isCharging = state.rightCharging,
                         placement = state.rightPlacement,
+                        reservePlacementSlot = reservePlacementSlot,
                         isConnected = state.isConnected,
                         isAudioPlaying = state.isAudioPlaying,
                         modifier = Modifier.weight(1f)
@@ -579,7 +602,10 @@ private fun DeviceTabContent(
                         }
                         ToggleButton(
                             checked = isSelected,
-                            onCheckedChange = { onNoiseControlModeChange(mode) },
+                            onCheckedChange = {
+                                haptics.segmentTick()
+                                onNoiseControlModeChange(mode)
+                            },
                             shapes = when (index) {
                                 0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
                                 modes.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
@@ -621,7 +647,10 @@ private fun DeviceTabContent(
                             val isSelected = state.ancDepth == depth
                             ToggleButton(
                                 checked = isSelected,
-                                onCheckedChange = { onAncDepthChange(depth) },
+                                onCheckedChange = {
+                                    haptics.segmentTick()
+                                    onAncDepthChange(depth)
+                                },
                                 shapes = when (index) {
                                     0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
                                     depths.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
@@ -664,7 +693,10 @@ private fun DeviceTabContent(
                         s.dualConnectionSubtitle
                     },
                     valueText = if (state.dualConnectionEnabled) s.enabledLabel else s.disabledLabel,
-                    onClick = onOpenDualConnection
+                    onClick = {
+                        haptics.click()
+                        onOpenDualConnection()
+                    }
                 )
             }
         }
@@ -691,7 +723,10 @@ private fun DeviceTabContent(
                     title = s.spatialAudioTitle,
                     subtitle = s.spatialAudioSubtitle,
                     valueText = s.spatialLabel(state.spatialAudioMode),
-                    onClick = onOpenSpatialAudio
+                    onClick = {
+                        haptics.click()
+                        onOpenSpatialAudio()
+                    }
                 )
                 ExpressiveNavigationCard(
                     shape = groupedShape(2, 4),
@@ -699,7 +734,10 @@ private fun DeviceTabContent(
                     title = s.eqTitle,
                     subtitle = s.eqPresetLabel(state.eqPreset),
                     valueText = null,
-                    onClick = onOpenEq
+                    onClick = {
+                        haptics.click()
+                        onOpenEq()
+                    }
                 )
                 ExpressiveSettingCard(
                     shape = groupedShape(3, 4),
@@ -749,7 +787,10 @@ private fun DeviceTabContent(
                     ToggleButton(
                         checked = leftActive,
                         enabled = leftCanFind || leftActive,
-                        onCheckedChange = { onFindChannelToggle(FindChannel.LEFT) },
+                        onCheckedChange = {
+                            haptics.click()
+                            onFindChannelToggle(FindChannel.LEFT)
+                        },
                         shapes = ButtonGroupDefaults.connectedLeadingButtonShapes(),
                         colors = ToggleButtonDefaults.toggleButtonColors(
                             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -775,7 +816,10 @@ private fun DeviceTabContent(
                     ToggleButton(
                         checked = rightActive,
                         enabled = rightCanFind || rightActive,
-                        onCheckedChange = { onFindChannelToggle(FindChannel.RIGHT) },
+                        onCheckedChange = {
+                            haptics.click()
+                            onFindChannelToggle(FindChannel.RIGHT)
+                        },
                         shapes = ButtonGroupDefaults.connectedTrailingButtonShapes(),
                         colors = ToggleButtonDefaults.toggleButtonColors(
                             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -825,7 +869,10 @@ private fun DeviceTabContent(
                     onCheckedChange = onPopupEnabledChange,
                     extraAction = {
                         FilledTonalIconButton(
-                            onClick = onShowPopupPreview,
+                            onClick = {
+                                haptics.click()
+                                onShowPopupPreview()
+                            },
                             modifier = Modifier.size(36.dp)
                         ) {
                             Icon(
@@ -867,7 +914,10 @@ private fun DeviceTabContent(
                 if (state.isConnected) {
                     Spacer(modifier = Modifier.height(10.dp))
                     OutlinedButton(
-                        onClick = onDisconnect,
+                        onClick = {
+                            haptics.reject()
+                            onDisconnect()
+                        },
                         shape = CircleShape,
                         colors = ButtonDefaults.outlinedButtonColors(
                             contentColor = MaterialTheme.colorScheme.error
@@ -945,6 +995,7 @@ private fun ControlsTabContent(
     onSlotClick: (GestureSlot) -> Unit
 ) {
     val s = LocalAppStrings.current
+    val haptics = rememberBudsHaptics()
     val config = if (isLeftSelected) state.leftGestures else state.rightGestures
 
     val regularSlots = remember {
@@ -983,7 +1034,10 @@ private fun ControlsTabContent(
                 ) {
                     ToggleButton(
                         checked = isLeftSelected,
-                        onCheckedChange = { onSideChange(true) },
+                        onCheckedChange = {
+                            if (!isLeftSelected) haptics.segmentTick()
+                            onSideChange(true)
+                        },
                         shapes = ButtonGroupDefaults.connectedLeadingButtonShapes(),
                         colors = ToggleButtonDefaults.tonalToggleButtonColors(),
                         contentPadding = PaddingValues(vertical = 14.dp, horizontal = 12.dp),
@@ -1003,7 +1057,10 @@ private fun ControlsTabContent(
                     }
                     ToggleButton(
                         checked = !isLeftSelected,
-                        onCheckedChange = { onSideChange(false) },
+                        onCheckedChange = {
+                            if (isLeftSelected) haptics.segmentTick()
+                            onSideChange(false)
+                        },
                         shapes = ButtonGroupDefaults.connectedTrailingButtonShapes(),
                         colors = ToggleButtonDefaults.tonalToggleButtonColors(),
                         contentPadding = PaddingValues(vertical = 14.dp, horizontal = 12.dp),
@@ -1108,6 +1165,7 @@ private fun ConnectionStatusPill(
     onLongClick: () -> Unit
 ) {
     val s = LocalAppStrings.current
+    val haptics = rememberBudsHaptics()
     val containerColor by animateColorAsState(
         targetValue = when {
             isDemoMode -> MaterialTheme.colorScheme.tertiaryContainer
@@ -1133,7 +1191,10 @@ private fun ConnectionStatusPill(
             .clip(CircleShape)
             .combinedClickable(
                 onClick = {},
-                onLongClick = onLongClick
+                onLongClick = {
+                    haptics.longPress()
+                    onLongClick()
+                }
             )
     ) {
         Row(
@@ -1179,6 +1240,7 @@ private fun PodBatteryCard(
     level: Int?,
     isCharging: Boolean,
     placement: PodPlacement,
+    reservePlacementSlot: Boolean,
     isConnected: Boolean,
     isAudioPlaying: Boolean,
     modifier: Modifier = Modifier
@@ -1282,6 +1344,23 @@ private fun PodBatteryCard(
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                     )
                 }
+            } else if (reservePlacementSlot) {
+                // Invisible spacer mirroring the placement badge so sibling PodBatteryCards match height exactly
+                // and keep their LinearWavyProgressIndicator aligned regardless of font scale.
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
+                    modifier = Modifier
+                        .alpha(0f)
+                        .clearAndSetSemantics {}
+                ) {
+                    Text(
+                        text = LocalAppStrings.current.placementLabel(PodPlacement.IN_EAR) ?: "",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
             }
         }
     }
@@ -1377,6 +1456,7 @@ private fun ExpressiveSettingCard(
     onCheckedChange: (Boolean) -> Unit,
     extraAction: (@Composable () -> Unit)? = null
 ) {
+    val haptics = rememberBudsHaptics()
     Surface(
         shape = shape,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -1418,7 +1498,10 @@ private fun ExpressiveSettingCard(
             Spacer(modifier = Modifier.width(8.dp))
             Switch(
                 checked = checked,
-                onCheckedChange = onCheckedChange,
+                onCheckedChange = {
+                    haptics.toggle(it)
+                    onCheckedChange(it)
+                },
                 thumbContent = {
                     Icon(
                         imageVector = if (checked) Icons.Rounded.Check else Icons.Rounded.Close,
@@ -1440,13 +1523,17 @@ private fun ExpressiveNavigationCard(
     valueText: String?,
     onClick: () -> Unit
 ) {
+    val haptics = rememberBudsHaptics()
     Surface(
         shape = shape,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
-            .clickable(onClick = onClick)
+            .clickable {
+                haptics.click()
+                onClick()
+            }
     ) {
         Row(
             modifier = Modifier
@@ -1505,13 +1592,17 @@ private fun GestureSlotCard(
     actionLabel: String,
     onClick: () -> Unit
 ) {
+    val haptics = rememberBudsHaptics()
     Surface(
         shape = shape,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
-            .clickable(onClick = onClick)
+            .clickable {
+                haptics.click()
+                onClick()
+            }
     ) {
         Row(
             modifier = Modifier
@@ -1703,6 +1794,7 @@ private fun SpatialAudioSheet(
     onDismiss: () -> Unit
 ) {
     val s = LocalAppStrings.current
+    val haptics = rememberBudsHaptics()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -1745,7 +1837,10 @@ private fun SpatialAudioSheet(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(shape)
-                            .clickable { onSelectMode(mode) }
+                            .clickable {
+                                haptics.click()
+                                onSelectMode(mode)
+                            }
                     ) {
                         Row(
                             modifier = Modifier
@@ -1793,6 +1888,7 @@ private fun EqualizerSheet(
     onDismiss: () -> Unit
 ) {
     val s = LocalAppStrings.current
+    val haptics = rememberBudsHaptics()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var localBassWaveLevel by remember(bassWaveLevel) { mutableIntStateOf(bassWaveLevel) }
     var localBands by remember(bands, preset) {
@@ -1821,7 +1917,12 @@ private fun EqualizerSheet(
                     text = s.eqTitle,
                     style = MaterialTheme.typography.titleLarge
                 )
-                TextButton(onClick = onReset) {
+                TextButton(
+                    onClick = {
+                        haptics.reject()
+                        onReset()
+                    }
+                ) {
                     Text(s.eqReset)
                 }
             }
@@ -1834,7 +1935,10 @@ private fun EqualizerSheet(
                     val isSelected = preset == eqPreset
                     ToggleButton(
                         checked = isSelected,
-                        onCheckedChange = { onPresetChange(eqPreset) },
+                        onCheckedChange = {
+                            haptics.segmentTick()
+                            onPresetChange(eqPreset)
+                        },
                         shapes = when (index) {
                             0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
                             EqPreset.entries.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
@@ -1884,7 +1988,10 @@ private fun EqualizerSheet(
                         }
                         Switch(
                             checked = bassWaveEnabled,
-                            onCheckedChange = onBassWaveEnabledChange
+                            onCheckedChange = {
+                                haptics.toggle(it)
+                                onBassWaveEnabledChange(it)
+                            }
                         )
                     }
                     if (bassWaveEnabled) {
@@ -1900,7 +2007,13 @@ private fun EqualizerSheet(
                             )
                             Slider(
                                 value = localBassWaveLevel.toFloat(),
-                                onValueChange = { localBassWaveLevel = it.roundToInt() },
+                                onValueChange = { newValue ->
+                                    val rounded = newValue.roundToInt()
+                                    if (rounded != localBassWaveLevel) {
+                                        localBassWaveLevel = rounded
+                                        haptics.sliderTick()
+                                    }
+                                },
                                 onValueChangeFinished = {
                                     if (localBassWaveLevel != bassWaveLevel) {
                                         onBassWaveLevelChange(localBassWaveLevel)
@@ -1948,6 +2061,7 @@ private fun EqualizerSheet(
                                     val rounded = newValue.roundToInt()
                                     if (rounded != localBands.getOrElse(index) { 0 }) {
                                         localBands = localBands.toMutableList().apply { set(index, rounded) }
+                                        haptics.sliderTick()
                                     }
                                 },
                                 onValueChangeFinished = {
@@ -1985,6 +2099,7 @@ private fun GestureActionSheet(
     onDismiss: () -> Unit
 ) {
     val s = LocalAppStrings.current
+    val haptics = rememberBudsHaptics()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val actions = remember(slot) { GestureAction.availableFor(slot) }
 
@@ -2026,7 +2141,10 @@ private fun GestureActionSheet(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(shape)
-                            .clickable { onSelectAction(action) }
+                            .clickable {
+                                haptics.click()
+                                onSelectAction(action)
+                            }
                     ) {
                         Row(
                             modifier = Modifier
@@ -2086,6 +2204,7 @@ private fun TouchHoldModesSheet(
     onDismiss: () -> Unit
 ) {
     val s = LocalAppStrings.current
+    val haptics = rememberBudsHaptics()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var selected by remember(initialModes) { mutableStateOf(initialModes) }
     val orderedModes = com.pixelpods.app.protocol.GestureConfig.TOUCH_HOLD_MODE_ORDER
@@ -2136,7 +2255,13 @@ private fun TouchHoldModesSheet(
                     val checked = mode in selected
                     val shape = groupedShape(index, orderedModes.size)
                     val toggle = {
-                        selected = if (checked) selected - mode else selected + mode
+                        val nextSelected = if (checked) selected - mode else selected + mode
+                        if (checked && nextSelected.size < 2) {
+                            haptics.reject()
+                        } else {
+                            haptics.toggle(!checked)
+                        }
+                        selected = nextSelected
                     }
                     Surface(
                         shape = shape,
@@ -2202,7 +2327,14 @@ private fun TouchHoldModesSheet(
                     Text(s.cancel)
                 }
                 Button(
-                    onClick = { onConfirm(selected) },
+                    onClick = {
+                        if (selected.size >= 2) {
+                            haptics.confirm()
+                            onConfirm(selected)
+                        } else {
+                            haptics.reject()
+                        }
+                    },
                     enabled = selected.size >= 2,
                     shape = CircleShape,
                     modifier = Modifier
@@ -2229,6 +2361,7 @@ private fun DeveloperConsoleSheet(
     onDismiss: () -> Unit
 ) {
     val s = LocalAppStrings.current
+    val haptics = rememberBudsHaptics()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val consoleContext = LocalContext.current
     var logsCopied by remember { mutableStateOf(false) }
@@ -2264,7 +2397,13 @@ private fun DeveloperConsoleSheet(
                         style = MaterialTheme.typography.titleLarge
                     )
                 }
-                FilledTonalButton(onClick = onReconnect, shape = CircleShape) {
+                FilledTonalButton(
+                    onClick = {
+                        haptics.click()
+                        onReconnect()
+                    },
+                    shape = CircleShape
+                ) {
                     Text(s.reconnect)
                 }
             }
@@ -2335,7 +2474,10 @@ private fun DeveloperConsoleSheet(
                     AppLanguage.entries.forEachIndexed { index, lang ->
                         ToggleButton(
                             checked = currentLang == lang,
-                            onCheckedChange = { onLanguageChange(lang) },
+                            onCheckedChange = {
+                                haptics.segmentTick()
+                                onLanguageChange(lang)
+                            },
                             shapes = when (index) {
                                 0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
                                 AppLanguage.entries.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
@@ -2430,6 +2572,7 @@ private fun DeveloperConsoleSheet(
                             val payload = header + state.debugLogs.joinToString("\n")
                             val cm = consoleContext.getSystemService(ClipboardManager::class.java)
                             cm?.setPrimaryClip(ClipData.newPlainText("MaterialBuds logs", payload))
+                            haptics.confirm()
                             logsCopied = true
                         },
                         shape = CircleShape,
@@ -2496,6 +2639,7 @@ private fun RenameBudsDialog(
     val maxLen = BudsState.MAX_DEVICE_NAME_LENGTH
     var text by remember { mutableStateOf(currentName.take(maxLen)) }
     val s = LocalAppStrings.current
+    val haptics = rememberBudsHaptics()
     AlertDialog(
         onDismissRequest = onDismiss,
         icon = { Icon(Icons.Rounded.GraphicEq, contentDescription = null) },
@@ -2512,7 +2656,10 @@ private fun RenameBudsDialog(
         },
         confirmButton = {
             Button(
-                onClick = { onConfirm(text) },
+                onClick = {
+                    haptics.confirm()
+                    onConfirm(text)
+                },
                 enabled = text.isNotBlank()
             ) {
                 Text(s.save)
