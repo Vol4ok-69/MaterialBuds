@@ -6,6 +6,7 @@ import android.bluetooth.BluetoothSocket
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -13,6 +14,7 @@ import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Standard Android Bluetooth battery metadata fallback snapshot.
@@ -31,14 +33,10 @@ data class StandardBatteryReading(
 }
 
 /**
- * Bluetooth RFCOMM / SPP transport layer for OnePlus Buds 4.
+ * Bluetooth RFCOMM / SPP transport layer for OnePlus Buds 4 (`enco link`).
  *
- * Responsibilities:
- * - Identify OnePlus Buds devices by name and/or known SDP UUIDs
- * - Enumerate and log all discovered SDP UUIDs for protocol reverse-engineering
- * - Connect over RFCOMM by iterating discovered SDP UUIDs (secure, then insecure fallback)
- * - Log all RX/TX bytes in hex to the developer console
- * - Read fallback battery levels from standard Android Bluetooth APIs / metadata
+ * Verified service UUID from `logs/bluetooth/btsnoop_hci.log.last`:
+ *   - `enco link`: `0000079a-d102-11e1-9b23-00025b00a5a5` (RFCOMM channel 15)
  */
 class OnePlusBluetoothClient(
     private val scope: CoroutineScope,
@@ -61,9 +59,14 @@ class OnePlusBluetoothClient(
 
     private var connectJob: Job? = null
     private var readJob: Job? = null
+    private val seqCounter = AtomicInteger(0)
+    private val frameDecoder = OnePlusProtocol.FrameDecoder()
 
     val isConnected: Boolean
         get() = socket?.isConnected == true
+
+    /** Returns the next sequence number in 0x00..0xFE (`0xFF` is reserved for unsolicited pushes). */
+    fun nextSeq(): Int = seqCounter.getAndUpdate { (it + 1) % 0xFF }
 
     @SuppressLint("MissingPermission")
     fun connect(device: BluetoothDevice, force: Boolean = false) {
@@ -72,9 +75,10 @@ class OnePlusBluetoothClient(
         }
         disconnect(notify = false)
         connectedAddress = device.address
+        frameDecoder.reset()
+        seqCounter.set(0)
 
         connectJob = scope.launch(Dispatchers.IO) {
-            // Trigger fresh SDP discovery in background (non-blocking best-effort)
             runCatching { device.fetchUuidsWithSdp() }
 
             val discovered = collectCandidateUuids(device)
@@ -90,7 +94,6 @@ class OnePlusBluetoothClient(
                 }
             }
 
-            // Build ordered attempt list: SPP first, then all remaining non-audio SDP UUIDs
             val attempts = orderUuidsForRfcomm(discovered)
             for (uuid in attempts) {
                 if (!isActive) return@launch
@@ -104,12 +107,33 @@ class OnePlusBluetoothClient(
                     onLog("RFCOMM подключён ($method): $uuid")
                     onConnected(uuid.toString(), method)
                     startReadLoop(btSocket)
+                    if (uuid == ENCO_LINK_UUID) {
+                        performHandshake()
+                    }
                     return@launch
                 }
             }
 
-            onDisconnected("Не удалось открыть RFCOMM/SPP канал (ожидание проверки UUID)")
+            onDisconnected("Не удалось открыть RFCOMM/enco link канал")
         }
+    }
+
+    /**
+     * Verified 4-step `enco link` handshake captured identically 3/3 times in `btsnoop_hci.log.last`:
+     *   1. `TX 0x00/0x01` (init / session info)
+     *   2. `TX 0x00/0x02` (query event subscriptions)
+     *   3. `TX 0x05/0x02` (subscribe to 9 event IDs)
+     *   4. `TX 0x2F/0x01` (24-entry bulk config query)
+     */
+    private suspend fun performHandshake() {
+        onLog("Отправка enco link handshake...")
+        sendPacket(OnePlusProtocol.encodeHandshakeStep1(nextSeq()), "handshake_step1(00/01)")
+        delay(50)
+        sendPacket(OnePlusProtocol.encodeHandshakeStep2(nextSeq()), "handshake_step2(00/02)")
+        delay(50)
+        sendPacket(OnePlusProtocol.encodeSubscribeEvents(nextSeq()), "subscribe_events(05/02)")
+        delay(50)
+        sendPacket(OnePlusProtocol.encodeBulkQuery(nextSeq()), "bulk_query(2F/01)")
     }
 
     fun sendPacket(bytes: ByteArray?, label: String): Boolean {
@@ -147,6 +171,7 @@ class OnePlusBluetoothClient(
         outputStream = null
         activeUuid = null
         connectedAddress = null
+        frameDecoder.reset()
 
         runCatching { oldSocket?.close() }
         if (notify) {
@@ -155,10 +180,11 @@ class OnePlusBluetoothClient(
     }
 
     @SuppressLint("MissingPermission")
-    private fun collectCandidateUuids(device: BluetoothDevice): List<UUID> {
-        val raw = runCatching { device.uuids }.getOrNull().orEmpty().mapNotNull { it?.uuid }
-        return raw.distinct()
-    }
+    private fun collectCandidateUuids(device: BluetoothDevice): List<UUID> =
+        runCatching { device.uuids }.getOrNull()
+            .orEmpty()
+            .mapNotNull { it?.uuid }
+            .distinct()
 
     private fun orderUuidsForRfcomm(discovered: List<UUID>): List<UUID> {
         val skippedBaseAudio = setOf(
@@ -175,22 +201,18 @@ class OnePlusBluetoothClient(
             "00001801-0000-1000-8000-00805f9b34fb"  // Generic Attribute
         )
         val ordered = linkedSetOf<UUID>()
-        // Standard SPP first if advertised or as fallback probe
-        if (discovered.any { it == SPP_UUID }) {
-            ordered.add(SPP_UUID)
-        }
-        // Known vendor candidate UUIDs if advertised
+        // Verified OnePlus Buds 4 "enco link" control service ALWAYS first
+        ordered.add(ENCO_LINK_UUID)
+        // Other known vendor / SPP UUIDs
         discovered.filter { it in KNOWN_SERVICE_UUIDS }.forEach(ordered::add)
-        // Any remaining custom/vendor UUIDs reported by SDP
+        // Any remaining custom SDP UUIDs as fallback
         discovered.filterNot { it.toString().lowercase() in skippedBaseAudio }.forEach(ordered::add)
-        // Always include standard SPP as a final fallback probe
         ordered.add(SPP_UUID)
         return ordered.toList()
     }
 
     @SuppressLint("MissingPermission")
     private fun tryOpenRfcommSocket(device: BluetoothDevice, uuid: UUID): Pair<BluetoothSocket, String>? {
-        // 1. Secure RFCOMM
         runCatching {
             val s = device.createRfcommSocketToServiceRecord(uuid)
             s.connect()
@@ -199,7 +221,6 @@ class OnePlusBluetoothClient(
             onLog("RFCOMM secure fail ($uuid): ${err.message}")
         }
 
-        // 2. Insecure RFCOMM fallback
         runCatching {
             val s = device.createInsecureRfcommSocketToServiceRecord(uuid)
             s.connect()
@@ -213,7 +234,7 @@ class OnePlusBluetoothClient(
 
     private fun startReadLoop(btSocket: BluetoothSocket) {
         readJob = scope.launch(Dispatchers.IO) {
-            val buffer = ByteArray(1024)
+            val buffer = ByteArray(2048)
             try {
                 while (isActive && btSocket.isConnected) {
                     val stream = inputStream ?: break
@@ -225,9 +246,22 @@ class OnePlusBluetoothClient(
                     val packet = buffer.copyOf(read)
                     val hex = with(OnePlusProtocol) { packet.toHexString() }
                     onLog("RX [$read]: $hex")
-                    val event = OnePlusProtocol.parsePacket(packet)
-                    withContext(Dispatchers.Main.immediate) {
-                        onEvent(event)
+
+                    val frames = frameDecoder.feed(packet)
+                    for (frame in frames) {
+                        val events = OnePlusProtocol.parseFrame(frame)
+                        for (event in events) {
+                            if (event is OnePlusEvent.HeartbeatPing) {
+                                sendPacket(
+                                    OnePlusProtocol.encodeHeartbeatAck(event.seq),
+                                    "heartbeat_ack(00/85)"
+                                )
+                            } else {
+                                withContext(Dispatchers.Main.immediate) {
+                                    onEvent(event)
+                                }
+                            }
+                        }
                     }
                 }
             } catch (e: IOException) {
@@ -244,16 +278,15 @@ class OnePlusBluetoothClient(
     }
 
     companion object {
-        /** Official Bluetooth SIG Serial Port Profile (SPP) UUID. */
+        /** Verified `enco link` RFCOMM service UUID (channel 15) from `btsnoop_hci.log.last`. */
+        val ENCO_LINK_UUID: UUID = UUID.fromString("0000079a-d102-11e1-9b23-00025b00a5a5")
+
+        /** Official Bluetooth SIG Serial Port Profile (SPP) UUID (fallback probe). */
         val SPP_UUID: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
 
-        /**
-         * Candidate UUIDs used for device recognition and connection priority.
-         * Populate vendor-specific UUIDs here after confirming via SDP dump / HCI snoop log.
-         */
-        val KNOWN_SERVICE_UUIDS: Set<UUID> = setOf(
+        val KNOWN_SERVICE_UUIDS: Set<UUID> = linkedSetOf(
+            ENCO_LINK_UUID,
             SPP_UUID
-            // TODO("Verify OnePlus Buds 4 vendor SDP UUID via Developer Console SDP list / HCI snoop log")
         )
 
         private val NAME_KEYWORDS = listOf(
@@ -268,15 +301,9 @@ class OnePlusBluetoothClient(
                 return true
             }
             val uuids = runCatching { device.uuids }.getOrNull().orEmpty()
-            // Do not match generic SPP devices by SPP alone; only match non-SPP vendor UUIDs when added.
-            val vendorUuids = KNOWN_SERVICE_UUIDS - SPP_UUID
-            return vendorUuids.isNotEmpty() && uuids.any { it?.uuid in vendorUuids }
+            return uuids.any { it?.uuid == ENCO_LINK_UUID }
         }
 
-        /**
-         * Reads standard Android Bluetooth battery level and untethered metadata as a fallback
-         * while proprietary OnePlus Buds 4 protocol packets are being verified.
-         */
         @SuppressLint("MissingPermission")
         fun readStandardBattery(device: BluetoothDevice): StandardBatteryReading {
             val overall = runCatching {
@@ -303,21 +330,14 @@ class OnePlusBluetoothClient(
                     }
                 }
 
-            val left = parsePercent(getMetadataBytes("METADATA_UNTETHERED_LEFT_BATTERY"))
-            val right = parsePercent(getMetadataBytes("METADATA_UNTETHERED_RIGHT_BATTERY"))
-            val caseLvl = parsePercent(getMetadataBytes("METADATA_UNTETHERED_CASE_BATTERY"))
-            val leftChg = parseBool(getMetadataBytes("METADATA_UNTETHERED_LEFT_CHARGING"))
-            val rightChg = parseBool(getMetadataBytes("METADATA_UNTETHERED_RIGHT_CHARGING"))
-            val caseChg = parseBool(getMetadataBytes("METADATA_UNTETHERED_CASE_CHARGING"))
-
             return StandardBatteryReading(
-                leftBattery = left,
-                rightBattery = right,
-                caseBattery = caseLvl,
+                leftBattery = parsePercent(getMetadataBytes("METADATA_UNTETHERED_LEFT_BATTERY")),
+                rightBattery = parsePercent(getMetadataBytes("METADATA_UNTETHERED_RIGHT_BATTERY")),
+                caseBattery = parsePercent(getMetadataBytes("METADATA_UNTETHERED_CASE_BATTERY")),
                 overallBattery = overall,
-                leftCharging = leftChg,
-                rightCharging = rightChg,
-                caseCharging = caseChg
+                leftCharging = parseBool(getMetadataBytes("METADATA_UNTETHERED_LEFT_CHARGING")),
+                rightCharging = parseBool(getMetadataBytes("METADATA_UNTETHERED_RIGHT_CHARGING")),
+                caseCharging = parseBool(getMetadataBytes("METADATA_UNTETHERED_CASE_CHARGING"))
             )
         }
 

@@ -406,8 +406,9 @@ object BudsRepository {
         _state.update { it.copy(noiseControlMode = mode) }
         if (!_state.value.isDemoMode) {
             scope.launch {
-                btClient?.sendPacket(
-                    bytes = OnePlusProtocol.encodeSetNoiseMode(mode),
+                val client = btClient ?: return@launch
+                client.sendPacket(
+                    bytes = OnePlusProtocol.encodeSetNoiseMode(mode, client.nextSeq()),
                     label = "setNoiseMode($mode)"
                 )
             }
@@ -571,8 +572,9 @@ object BudsRepository {
         }
         if (!_state.value.isDemoMode) {
             scope.launch {
-                btClient?.sendPacket(
-                    bytes = OnePlusProtocol.encodeSetGesture(isLeft, slot, action),
+                val client = btClient ?: return@launch
+                client.sendPacket(
+                    bytes = OnePlusProtocol.encodeSetGesture(isLeft, slot, action, client.nextSeq()),
                     label = "setGesture(${if (isLeft) "L" else "R"}, $slot, $action)"
                 )
             }
@@ -723,6 +725,15 @@ object BudsRepository {
                 _state.update { it.copy(noiseControlMode = event.mode, lastUpdatedMs = now) }
             }
 
+            is OnePlusEvent.ConnectedDevicesUpdate -> {
+                _state.update {
+                    it.copy(
+                        connectedDevices = event.devices,
+                        lastUpdatedMs = now
+                    )
+                }
+            }
+
             is OnePlusEvent.GameModeUpdate -> {
                 prefs.edit().putBoolean(KEY_GAME_MODE, event.enabled).apply()
                 _state.update { it.copy(gameModeEnabled = event.enabled, lastUpdatedMs = now) }
@@ -788,6 +799,7 @@ object BudsRepository {
                 _state.update { it.copy(firmwareVersion = event.version, lastUpdatedMs = now) }
             }
 
+            is OnePlusEvent.HeartbeatPing,
             is OnePlusEvent.UnknownPacket -> Unit
         }
     }
