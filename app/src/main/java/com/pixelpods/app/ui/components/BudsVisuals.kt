@@ -13,22 +13,20 @@ import com.pixelpods.app.R
 import com.pixelpods.app.protocol.BudsState
 
 /**
- * Single mapping point for earbud and charging case drawables.
- * Currently uses existing drawables as temporary placeholders until
- * OnePlus Buds 4 PNG assets are added to res/drawable-nodpi/.
+ * Single mapping point for OnePlus Buds 4 earbud and charging case drawables.
  */
 object BudsDrawables {
     @DrawableRes
     fun leftPod(modelName: String = BudsState.DEFAULT_DEVICE_NAME): Int =
-        R.drawable.ic_airpod4_left
+        R.drawable.ic_oneplus_buds4_left
 
     @DrawableRes
     fun rightPod(modelName: String = BudsState.DEFAULT_DEVICE_NAME): Int =
-        R.drawable.ic_airpod4_right
+        R.drawable.ic_oneplus_buds4_right
 
     @DrawableRes
     fun case(modelName: String = BudsState.DEFAULT_DEVICE_NAME): Int =
-        R.drawable.ic_airpods4_case
+        R.drawable.ic_oneplus_buds4_case
 }
 
 @Composable
