@@ -517,6 +517,7 @@ private fun DeviceTabContent(
                         level = state.leftBattery,
                         isCharging = state.leftCharging,
                         placement = state.leftPlacement,
+                        isConnected = state.isConnected,
                         isAudioPlaying = state.isAudioPlaying,
                         modifier = Modifier.weight(1f)
                     )
@@ -527,6 +528,7 @@ private fun DeviceTabContent(
                         level = state.rightBattery,
                         isCharging = state.rightCharging,
                         placement = state.rightPlacement,
+                        isConnected = state.isConnected,
                         isAudioPlaying = state.isAudioPlaying,
                         modifier = Modifier.weight(1f)
                     )
@@ -1127,6 +1129,7 @@ private fun ConnectionStatusPill(
         shape = CircleShape,
         color = containerColor,
         modifier = Modifier
+            .height(36.dp)
             .clip(CircleShape)
             .combinedClickable(
                 onClick = {},
@@ -1134,7 +1137,7 @@ private fun ConnectionStatusPill(
             )
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            modifier = Modifier.padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
@@ -1176,6 +1179,7 @@ private fun PodBatteryCard(
     level: Int?,
     isCharging: Boolean,
     placement: PodPlacement,
+    isConnected: Boolean,
     isAudioPlaying: Boolean,
     modifier: Modifier = Modifier
 ) {
@@ -1189,12 +1193,7 @@ private fun PodBatteryCard(
         animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
         label = "podProgress"
     )
-    val showWave = isCharging || (isAudioPlaying && level != null && placement != PodPlacement.IN_CASE)
-    val animatedAmplitude by animateFloatAsState(
-        targetValue = if (showWave) 0.9f else 0f,
-        animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
-        label = "podWaveAmp"
-    )
+    val showWave = isCharging || (isConnected && isAudioPlaying && level != null && placement != PodPlacement.IN_CASE)
 
     val containerColor = if (level != null) {
         MaterialTheme.colorScheme.primaryContainer
@@ -1262,10 +1261,12 @@ private fun PodBatteryCard(
                 progress = { animatedProgress },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(10.dp),
+                    .height(12.dp),
                 color = MaterialTheme.colorScheme.primary,
                 trackColor = onContainerColor.copy(alpha = 0.16f),
-                amplitude = { animatedAmplitude }
+                amplitude = { if (showWave) 0.55f else 0f },
+                wavelength = 28.dp,
+                waveSpeed = 14.dp
             )
 
             val placementLabel = LocalAppStrings.current.placementLabel(placement)
@@ -1302,11 +1303,6 @@ private fun CaseBatteryPillCard(
         targetValue = (level ?: 0) / 100f,
         animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
         label = "caseProgress"
-    )
-    val animatedAmplitude by animateFloatAsState(
-        targetValue = if (isCharging) 0.9f else 0f,
-        animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
-        label = "caseWaveAmp"
     )
 
     Surface(
@@ -1359,10 +1355,12 @@ private fun CaseBatteryPillCard(
                     progress = { animatedProgress },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(10.dp),
+                        .height(12.dp),
                     color = MaterialTheme.colorScheme.primary,
                     trackColor = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.16f),
-                    amplitude = { animatedAmplitude }
+                    amplitude = { if (isCharging) 0.55f else 0f },
+                    wavelength = 28.dp,
+                    waveSpeed = 14.dp
                 )
             }
         }

@@ -248,7 +248,7 @@ fun FastPairHalfSheet(
                             level = state.leftBattery,
                             isCharging = state.leftCharging,
                             isCase = false,
-                            showWave = state.leftCharging || (state.isAudioPlaying && state.leftBattery != null && state.leftPlacement != PodPlacement.IN_CASE),
+                            showWave = state.leftCharging || (state.isConnected && state.isAudioPlaying && state.leftBattery != null && state.leftPlacement != PodPlacement.IN_CASE),
                             icon = { BudIcon(isLeft = true, modelName = state.modelName, size = 44.dp) },
                             modifier = Modifier.weight(1f)
                         )
@@ -257,7 +257,7 @@ fun FastPairHalfSheet(
                             level = state.rightBattery,
                             isCharging = state.rightCharging,
                             isCase = false,
-                            showWave = state.rightCharging || (state.isAudioPlaying && state.rightBattery != null && state.rightPlacement != PodPlacement.IN_CASE),
+                            showWave = state.rightCharging || (state.isConnected && state.isAudioPlaying && state.rightBattery != null && state.rightPlacement != PodPlacement.IN_CASE),
                             icon = { BudIcon(isLeft = false, modelName = state.modelName, size = 44.dp) },
                             modifier = Modifier.weight(1f)
                         )
@@ -321,11 +321,6 @@ private fun PopupBatteryCard(
         animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
         label = "popupProgress"
     )
-    val animatedAmplitude by animateFloatAsState(
-        targetValue = if (showWave) 0.85f else 0f,
-        animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
-        label = "popupWaveAmp"
-    )
 
     val containerColor = when {
         level == null -> MaterialTheme.colorScheme.surfaceContainerHighest
@@ -380,10 +375,12 @@ private fun PopupBatteryCard(
                 progress = { animatedProgress },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(8.dp),
+                    .height(10.dp),
                 color = MaterialTheme.colorScheme.primary,
                 trackColor = onContainerColor.copy(alpha = 0.16f),
-                amplitude = { animatedAmplitude }
+                amplitude = { if (showWave) 0.55f else 0f },
+                wavelength = 24.dp,
+                waveSpeed = 14.dp
             )
 
             Text(

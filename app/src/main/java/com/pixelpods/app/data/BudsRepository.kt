@@ -95,6 +95,7 @@ object BudsRepository {
     private var lastPopupTimeMs: Long = 0L
     private var findSoundJob: Job? = null
     private var widgetRefreshJob: Job? = null
+    private var playbackWatchJob: Job? = null
 
     @Volatile
     private var activeFindTrack: AudioTrack? = null
@@ -178,6 +179,7 @@ object BudsRepository {
                     )
                 }
                 notifyExternalSurfaces()
+                updateAudioPlaybackState()
             },
             onDisconnected = { reason ->
                 val bonded = findConnectedOrBondedBuds()
@@ -188,10 +190,13 @@ object BudsRepository {
                     val nextSource = if (btStillConnected) ConnectionSource.ANDROID_METADATA else ConnectionSource.DISCONNECTED
                     if (!nextConnected) {
                         stopFindSound()
+                        playbackWatchJob?.cancel()
+                        playbackWatchJob = null
                     }
                     current.copy(
                         isConnected = nextConnected,
                         connectionSource = nextSource,
+                        isAudioPlaying = if (nextConnected) current.isAudioPlaying else false,
                         leftCharging = if (nextConnected) current.leftCharging else false,
                         rightCharging = if (nextConnected) current.rightCharging else false,
                         caseCharging = if (nextConnected) current.caseCharging else false,
@@ -319,17 +324,19 @@ object BudsRepository {
         if (playbackCallback == null) {
             val cb = object : AudioManager.AudioPlaybackCallback() {
                 override fun onPlaybackConfigChanged(configs: MutableList<AudioPlaybackConfiguration>) {
-                    updateAudioPlaybackState(am, configs)
+                    updateAudioPlaybackState(am)
                 }
             }
             playbackCallback = cb
             audioManagerRef = am
             runCatching { am.registerAudioPlaybackCallback(cb, Handler(Looper.getMainLooper())) }
         }
-        updateAudioPlaybackState(am, runCatching { am.activePlaybackConfigurations }.getOrNull())
+        updateAudioPlaybackState(am)
     }
 
     private fun unregisterAudioPlaybackCallback() {
+        playbackWatchJob?.cancel()
+        playbackWatchJob = null
         val cb = playbackCallback ?: return
         val am = audioManagerRef
         playbackCallback = null
@@ -340,23 +347,64 @@ object BudsRepository {
         _state.update { it.copy(isAudioPlaying = false) }
     }
 
+    private fun setAudioPlaying(playing: Boolean, reason: String) {
+        var changed = false
+        _state.update {
+            if (it.isAudioPlaying != playing) {
+                changed = true
+                it.copy(isAudioPlaying = playing)
+            } else {
+                it
+            }
+        }
+        if (changed) {
+            appendLog("Audio playing=$playing ($reason)")
+        }
+    }
+
+    private fun stopPlaybackWatcherAndClear() {
+        playbackWatchJob?.cancel()
+        playbackWatchJob = null
+        setAudioPlaying(false, "stop")
+    }
+
     private fun updateAudioPlaybackState(
-        am: AudioManager? = audioManagerRef ?: appContext.getSystemService(AudioManager::class.java),
-        configs: List<AudioPlaybackConfiguration>? = runCatching { am?.activePlaybackConfigurations }.getOrNull()
+        am: AudioManager? = audioManagerRef ?: appContext.getSystemService(AudioManager::class.java)
     ) {
-        if (findActive) {
-            _state.update { if (it.isAudioPlaying) it.copy(isAudioPlaying = false) else it }
+        if (findActive || !_state.value.isConnected) {
+            stopPlaybackWatcherAndClear()
             return
         }
-        val musicActive = runCatching { am?.isMusicActive == true }.getOrDefault(false)
-        val hasRelevantConfig = configs.orEmpty().any { cfg ->
-            val usage = cfg.audioAttributes.usage
-            usage == AudioAttributes.USAGE_MEDIA ||
-                usage == AudioAttributes.USAGE_GAME ||
-                usage == AudioAttributes.USAGE_ASSISTANT
+        val playing = runCatching { am?.isMusicActive == true }.getOrDefault(false)
+        setAudioPlaying(playing, "immediate")
+
+        playbackWatchJob?.cancel()
+        playbackWatchJob = scope.launch {
+            // AudioFlinger can keep isMusicActive=true briefly (~200-600 ms) after pause.
+            for (waitMs in longArrayOf(350L, 550L)) {
+                delay(waitMs)
+                if (findActive || !_state.value.isConnected) {
+                    setAudioPlaying(false, "guard")
+                    return@launch
+                }
+                val nowPlaying = runCatching { am?.isMusicActive == true }.getOrDefault(false)
+                setAudioPlaying(nowPlaying, "recheck_${waitMs}ms")
+                if (!nowPlaying) return@launch
+            }
+            // While audio is actively playing, check once per second and exit as soon as it stops.
+            while (_state.value.isAudioPlaying && _state.value.isConnected && !findActive) {
+                delay(1000L)
+                if (findActive || !_state.value.isConnected) {
+                    setAudioPlaying(false, "poll_guard")
+                    return@launch
+                }
+                val nowPlaying = runCatching { am?.isMusicActive == true }.getOrDefault(false)
+                if (!nowPlaying) {
+                    setAudioPlaying(false, "poll")
+                    return@launch
+                }
+            }
         }
-        val playing = musicActive || hasRelevantConfig
-        _state.update { if (it.isAudioPlaying != playing) it.copy(isAudioPlaying = playing) else it }
     }
 
     @SuppressLint("MissingPermission")
@@ -388,12 +436,14 @@ object BudsRepository {
         appendLog("Bluetooth отключён: ${device.name ?: device.address}")
         btClient?.disconnect(notify = false)
         stopFindSound()
+        stopPlaybackWatcherAndClear()
         pausedByUs = false
         if (_state.value.isDemoMode) return
         _state.update {
             it.copy(
                 isConnected = false,
                 connectionSource = ConnectionSource.DISCONNECTED,
+                isAudioPlaying = false,
                 firmwareVersion = null,
                 connectedDevices = emptyList(),
                 leftCharging = false,
@@ -435,6 +485,7 @@ object BudsRepository {
 
     fun disconnectDevice() {
         stopFindSound()
+        stopPlaybackWatcherAndClear()
         if (_state.value.isDemoMode) {
             setDemoModeEnabled(false)
             return
@@ -448,6 +499,7 @@ object BudsRepository {
             it.copy(
                 isConnected = false,
                 connectionSource = ConnectionSource.DISCONNECTED,
+                isAudioPlaying = false,
                 connectedDevices = emptyList(),
                 protocolStatusText = "Отключено пользователем"
             )
