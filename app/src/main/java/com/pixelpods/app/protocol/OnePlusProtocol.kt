@@ -729,27 +729,51 @@ object OnePlusProtocol {
     }
 
     private fun parseBatteryPairs(p: ByteArray, startIndex: Int): OnePlusEvent.BatteryUpdate? {
+        // Verified against live OnePlus Buds 4 RX 0x2F/0x81 mod 0x06 + Android Fast Pair metadata:
+        //   - bit 0x80 = charging flag (e.g. 0xDA = 0x80 | 0x5A -> 90% charging; 0x50 -> 80% not charging)
+        //   - bits 0x7F = battery level (0..100%)
         if (startIndex >= p.size) return null
         val count = p[startIndex].toInt() and 0xFF
         var pos = startIndex + 1
         var left: Int? = null
         var right: Int? = null
         var caseLvl: Int? = null
+        var leftCharging: Boolean? = null
+        var rightCharging: Boolean? = null
+        var caseCharging: Boolean? = null
         repeat(count) {
             if (pos + 2 > p.size) return@repeat
             val id = p[pos].toInt() and 0xFF
-            val value = p[pos + 1].toInt() and 0xFF
+            val raw = p[pos + 1].toInt() and 0xFF
             pos += 2
-            if (value in 0..100) {
+            val charging = (raw and 0x80) != 0
+            val level = raw and 0x7F
+            if (level in 0..100) {
                 when (id) {
-                    0x01 -> left = value
-                    0x02 -> right = value
-                    0x03 -> caseLvl = value
+                    0x01 -> {
+                        left = level
+                        leftCharging = charging
+                    }
+                    0x02 -> {
+                        right = level
+                        rightCharging = charging
+                    }
+                    0x03 -> {
+                        caseLvl = level
+                        caseCharging = charging
+                    }
                 }
             }
         }
         return if (left != null || right != null || caseLvl != null) {
-            OnePlusEvent.BatteryUpdate(leftLevel = left, rightLevel = right, caseLevel = caseLvl)
+            OnePlusEvent.BatteryUpdate(
+                leftLevel = left,
+                rightLevel = right,
+                caseLevel = caseLvl,
+                leftCharging = leftCharging,
+                rightCharging = rightCharging,
+                caseCharging = caseCharging
+            )
         } else {
             null
         }
