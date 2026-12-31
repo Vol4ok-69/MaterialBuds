@@ -122,6 +122,9 @@ class MainActivity : ComponentActivity() {
                         onGestureActionChange = { isLeft, slot, action ->
                             BudsRepository.setGestureAction(isLeft, slot, action)
                         },
+                        onTouchHoldModesChange = { isLeft, modes ->
+                            BudsRepository.setTouchHoldModes(isLeft, modes)
+                        },
                         onAutoPauseChange = { BudsRepository.setAutoPauseEnabled(it) },
                         onPopupEnabledChange = { BudsRepository.setPopupEnabled(it) },
                         onNotificationEnabledChange = { BudsRepository.setNotificationEnabled(it) },

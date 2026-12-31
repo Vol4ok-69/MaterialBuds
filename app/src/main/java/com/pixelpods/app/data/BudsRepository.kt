@@ -137,6 +137,8 @@ object BudsRepository {
                 gameModeEnabled = prefs.getBoolean(KEY_GAME_MODE, false),
                 leftGestures = loadGestureConfig(isLeft = true),
                 rightGestures = loadGestureConfig(isLeft = false),
+                leftTouchHoldModes = loadTouchHoldModes(isLeft = true),
+                rightTouchHoldModes = loadTouchHoldModes(isLeft = false),
                 autoPauseEnabled = prefs.getBoolean(KEY_AUTO_PAUSE, true),
                 popupEnabled = prefs.getBoolean(KEY_POPUP, true),
                 notificationEnabled = prefs.getBoolean(KEY_NOTIFICATION, true),
@@ -561,6 +563,24 @@ object BudsRepository {
         }
     }
 
+    fun setTouchHoldModes(isLeft: Boolean, modes: Set<NoiseControlMode>) {
+        if (modes.size < 2) return
+        saveTouchHoldModes(isLeft, modes)
+        _state.update { current ->
+            if (isLeft) current.copy(leftTouchHoldModes = modes)
+            else current.copy(rightTouchHoldModes = modes)
+        }
+        if (!_state.value.isDemoMode) {
+            scope.launch {
+                val client = btClient ?: return@launch
+                client.sendPacket(
+                    bytes = OnePlusProtocol.encodeSetTouchHoldModes(isLeft, modes, client.nextSeq()),
+                    label = "setTouchHoldModes(${if (isLeft) "L" else "R"}, $modes)"
+                )
+            }
+        }
+    }
+
     fun setGestureAction(isLeft: Boolean, slot: GestureSlot, action: GestureAction) {
         saveGestureAction(isLeft, slot, action)
         _state.update { current ->
@@ -791,6 +811,20 @@ object BudsRepository {
                         current.copy(leftGestures = current.leftGestures.withAction(event.slot, event.action))
                     } else {
                         current.copy(rightGestures = current.rightGestures.withAction(event.slot, event.action))
+                    }
+                }
+            }
+
+            is OnePlusEvent.TouchHoldModesUpdate -> {
+                if (event.modes.size >= 2) {
+                    saveTouchHoldModes(isLeft = true, modes = event.modes)
+                    saveTouchHoldModes(isLeft = false, modes = event.modes)
+                    _state.update {
+                        it.copy(
+                            leftTouchHoldModes = event.modes,
+                            rightTouchHoldModes = event.modes,
+                            lastUpdatedMs = now
+                        )
                     }
                 }
             }
@@ -1062,6 +1096,21 @@ object BudsRepository {
         _state.update { current ->
             current.copy(debugLogs = (listOf(entry) + current.debugLogs).take(MAX_DEBUG_LOGS))
         }
+    }
+
+    private fun touchHoldPrefKey(isLeft: Boolean): String =
+        "touch_hold_modes_${if (isLeft) "l" else "r"}"
+
+    private fun saveTouchHoldModes(isLeft: Boolean, modes: Set<NoiseControlMode>) {
+        prefs.edit().putString(touchHoldPrefKey(isLeft), modes.joinToString(",") { it.name }).apply()
+    }
+
+    private fun loadTouchHoldModes(isLeft: Boolean): Set<NoiseControlMode> {
+        val raw = prefs.getString(touchHoldPrefKey(isLeft), null) ?: return GestureConfig.DEFAULT_TOUCH_HOLD_MODES
+        val parsed = raw.split(",")
+            .mapNotNull { token -> runCatching { NoiseControlMode.valueOf(token.trim()) }.getOrNull() }
+            .toSet()
+        return if (parsed.size >= 2) parsed else GestureConfig.DEFAULT_TOUCH_HOLD_MODES
     }
 
     private fun gesturePrefKey(isLeft: Boolean, slot: GestureSlot): String =

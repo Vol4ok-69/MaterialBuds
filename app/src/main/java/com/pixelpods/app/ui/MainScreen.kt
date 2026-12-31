@@ -67,6 +67,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ButtonGroupDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
@@ -177,6 +178,7 @@ fun MainScreen(
     onGoldenSoundChange: (Boolean) -> Unit,
     onGameModeChange: (Boolean) -> Unit,
     onGestureActionChange: (Boolean, GestureSlot, GestureAction) -> Unit,
+    onTouchHoldModesChange: (Boolean, Set<NoiseControlMode>) -> Unit,
     onAutoPauseChange: (Boolean) -> Unit,
     onPopupEnabledChange: (Boolean) -> Unit,
     onNotificationEnabledChange: (Boolean) -> Unit,
@@ -199,6 +201,7 @@ fun MainScreen(
     var showSpatialAudioSheet by remember { mutableStateOf(false) }
     var showEqSheet by remember { mutableStateOf(false) }
     var editingGestureSlot by remember { mutableStateOf<GestureSlot?>(null) }
+    var showTouchHoldSheet by remember { mutableStateOf(false) }
 
     Scaffold(
         modifier = Modifier
@@ -332,7 +335,13 @@ fun MainScreen(
                         state = state,
                         isLeftSelected = selectedGestureIsLeft,
                         onSideChange = { selectedGestureIsLeft = it },
-                        onSlotClick = { editingGestureSlot = it }
+                        onSlotClick = { slot ->
+                            if (slot == GestureSlot.TOUCH_AND_HOLD) {
+                                showTouchHoldSheet = true
+                            } else {
+                                editingGestureSlot = slot
+                            }
+                        }
                     )
                 }
             }
@@ -400,6 +409,19 @@ fun MainScreen(
                 editingGestureSlot = null
             },
             onDismiss = { editingGestureSlot = null }
+        )
+    }
+
+    if (showTouchHoldSheet) {
+        val currentModes = if (selectedGestureIsLeft) state.leftTouchHoldModes else state.rightTouchHoldModes
+        TouchHoldModesSheet(
+            isLeft = selectedGestureIsLeft,
+            initialModes = currentModes,
+            onConfirm = { modes ->
+                onTouchHoldModesChange(selectedGestureIsLeft, modes)
+                showTouchHoldSheet = false
+            },
+            onDismiss = { showTouchHoldSheet = false }
         )
     }
 }
@@ -965,10 +987,16 @@ private fun ControlsTabContent(
                     modifier = Modifier.padding(bottom = 8.dp)
                 )
                 regularSlots.forEachIndexed { index, slot ->
+                    val actionLabel = if (slot == GestureSlot.TOUCH_AND_HOLD) {
+                        val modes = if (isLeftSelected) state.leftTouchHoldModes else state.rightTouchHoldModes
+                        s.touchHoldSummary(modes)
+                    } else {
+                        s.gestureActionLabel(config.actionFor(slot))
+                    }
                     GestureSlotCard(
                         shape = groupedShape(index, regularSlots.size),
                         title = s.gestureSlotLabel(slot),
-                        actionLabel = s.gestureActionLabel(config.actionFor(slot)),
+                        actionLabel = actionLabel,
                         onClick = { onSlotClick(slot) }
                     )
                 }
@@ -1868,16 +1896,33 @@ private fun GestureActionSheet(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text(
-                                text = s.gestureActionLabel(action),
-                                style = MaterialTheme.typography.titleSmall,
-                                color = if (isSelected) {
-                                    MaterialTheme.colorScheme.onPrimaryContainer
-                                } else {
-                                    MaterialTheme.colorScheme.onSurface
-                                },
-                                modifier = Modifier.weight(1f)
-                            )
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(end = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = s.gestureActionLabel(action),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = if (isSelected) {
+                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    }
+                                )
+                                s.gestureActionDesc(action)?.let { desc ->
+                                    Text(
+                                        text = desc,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = if (isSelected) {
+                                            MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        }
+                                    )
+                                }
+                            }
                             if (isSelected) {
                                 Icon(
                                     imageVector = Icons.Rounded.Check,
@@ -1887,6 +1932,145 @@ private fun GestureActionSheet(
                             }
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TouchHoldModesSheet(
+    isLeft: Boolean,
+    initialModes: Set<NoiseControlMode>,
+    onConfirm: (Set<NoiseControlMode>) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val s = LocalAppStrings.current
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var selected by remember(initialModes) { mutableStateOf(initialModes) }
+    val orderedModes = com.pixelpods.app.protocol.GestureConfig.TOUCH_HOLD_MODE_ORDER
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = s.slotTouchAndHold,
+                        style = MaterialTheme.typography.titleLarge
+                    )
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.secondaryContainer
+                    ) {
+                        Text(
+                            text = if (isLeft) s.left else s.right,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                        )
+                    }
+                }
+                Text(
+                    text = s.touchHoldSheetSubtitle(selected.size),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                orderedModes.forEachIndexed { index, mode ->
+                    val checked = mode in selected
+                    val shape = groupedShape(index, orderedModes.size)
+                    val toggle = {
+                        selected = if (checked) selected - mode else selected + mode
+                    }
+                    Surface(
+                        shape = shape,
+                        color = if (checked) {
+                            MaterialTheme.colorScheme.primaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerHighest
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(shape)
+                            .clickable(onClick = toggle)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = s.touchHoldLabel(mode),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = if (checked) {
+                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    }
+                                )
+                                Text(
+                                    text = s.noiseDesc(mode),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (checked) {
+                                        MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    }
+                                )
+                            }
+                            Checkbox(
+                                checked = checked,
+                                onCheckedChange = { toggle() }
+                            )
+                        }
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onDismiss,
+                    shape = CircleShape,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                ) {
+                    Text(s.cancel)
+                }
+                Button(
+                    onClick = { onConfirm(selected) },
+                    enabled = selected.size >= 2,
+                    shape = CircleShape,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                ) {
+                    Text(s.confirm)
                 }
             }
         }

@@ -52,18 +52,19 @@ enum class GestureAction {
     GAME_MODE,
     CYCLE_NOISE_CONTROL,
     VOLUME_CONTROL,
+    SWITCH_TRACK,
     ANSWER_END_CALL,
     REJECT_CALL;
 
     companion object {
         fun availableFor(slot: GestureSlot): List<GestureAction> = when (slot) {
-            GestureSlot.SINGLE_TAP -> listOf(PLAY_PAUSE, NONE)
-            GestureSlot.DOUBLE_TAP -> listOf(NEXT_TRACK, PREV_TRACK, PLAY_PAUSE, VOICE_ASSISTANT, GAME_MODE, NONE)
-            GestureSlot.TRIPLE_TAP -> listOf(PREV_TRACK, NEXT_TRACK, VOICE_ASSISTANT, GAME_MODE, NONE)
-            GestureSlot.VOLUME_SLIDER -> listOf(VOLUME_CONTROL, NONE)
-            GestureSlot.TOUCH_AND_HOLD -> listOf(CYCLE_NOISE_CONTROL, VOICE_ASSISTANT, GAME_MODE, NONE)
-            GestureSlot.CALL_DOUBLE_TAP -> listOf(ANSWER_END_CALL, NONE)
-            GestureSlot.CALL_LONG_PRESS -> listOf(REJECT_CALL, NONE)
+            GestureSlot.SINGLE_TAP -> listOf(NONE, PLAY_PAUSE)
+            GestureSlot.DOUBLE_TAP -> listOf(NONE, PLAY_PAUSE, PREV_TRACK, NEXT_TRACK, VOICE_ASSISTANT, GAME_MODE)
+            GestureSlot.TRIPLE_TAP -> listOf(NONE, PREV_TRACK, NEXT_TRACK, VOICE_ASSISTANT, GAME_MODE)
+            GestureSlot.VOLUME_SLIDER -> listOf(NONE, VOLUME_CONTROL, SWITCH_TRACK)
+            GestureSlot.TOUCH_AND_HOLD -> listOf(CYCLE_NOISE_CONTROL)
+            GestureSlot.CALL_DOUBLE_TAP -> listOf(NONE, ANSWER_END_CALL)
+            GestureSlot.CALL_LONG_PRESS -> listOf(NONE, REJECT_CALL)
         }
     }
 }
@@ -100,8 +101,8 @@ data class GestureConfig(
     companion object {
         fun defaultLeft(): GestureConfig = GestureConfig(
             singleTap = GestureAction.PLAY_PAUSE,
-            doubleTap = GestureAction.NEXT_TRACK,
-            tripleTap = GestureAction.PREV_TRACK,
+            doubleTap = GestureAction.PREV_TRACK,
+            tripleTap = GestureAction.NEXT_TRACK,
             volumeSlider = GestureAction.VOLUME_CONTROL,
             touchAndHold = GestureAction.CYCLE_NOISE_CONTROL,
             callDoubleTap = GestureAction.ANSWER_END_CALL,
@@ -110,12 +111,22 @@ data class GestureConfig(
 
         fun defaultRight(): GestureConfig = GestureConfig(
             singleTap = GestureAction.PLAY_PAUSE,
-            doubleTap = GestureAction.NEXT_TRACK,
-            tripleTap = GestureAction.VOICE_ASSISTANT,
+            doubleTap = GestureAction.PREV_TRACK,
+            tripleTap = GestureAction.NEXT_TRACK,
             volumeSlider = GestureAction.VOLUME_CONTROL,
             touchAndHold = GestureAction.CYCLE_NOISE_CONTROL,
             callDoubleTap = GestureAction.ANSWER_END_CALL,
             callLongPress = GestureAction.REJECT_CALL
+        )
+
+        val DEFAULT_TOUCH_HOLD_MODES: Set<NoiseControlMode> =
+            setOf(NoiseControlMode.ANC, NoiseControlMode.TRANSPARENCY)
+
+        val TOUCH_HOLD_MODE_ORDER: List<NoiseControlMode> = listOf(
+            NoiseControlMode.ANC,
+            NoiseControlMode.ADAPTIVE,
+            NoiseControlMode.TRANSPARENCY,
+            NoiseControlMode.OFF
         )
     }
 }
@@ -167,6 +178,8 @@ data class BudsState(
     // Gestures (per earbud)
     val leftGestures: GestureConfig = GestureConfig.defaultLeft(),
     val rightGestures: GestureConfig = GestureConfig.defaultRight(),
+    val leftTouchHoldModes: Set<NoiseControlMode> = GestureConfig.DEFAULT_TOUCH_HOLD_MODES,
+    val rightTouchHoldModes: Set<NoiseControlMode> = GestureConfig.DEFAULT_TOUCH_HOLD_MODES,
     // App settings
     val autoPauseEnabled: Boolean = true,
     val popupEnabled: Boolean = true,

@@ -94,6 +94,10 @@ sealed interface OnePlusEvent {
         val action: GestureAction
     ) : OnePlusEvent
 
+    data class TouchHoldModesUpdate(
+        val modes: Set<NoiseControlMode>
+    ) : OnePlusEvent
+
     data class FirmwareUpdate(
         val version: String
     ) : OnePlusEvent
@@ -323,21 +327,57 @@ object OnePlusProtocol {
     }
 
     /**
+     * Verified in `btsnoop_hci.log.last` (`TX 0x04/0x04` sub `0x02 0x01`, `RX 0x0C/0x81` sub `0x02 0x01`):
+     *   - Bitmask bytes:
+     *     - byte 0 `0x01` = OFF
+     *     - byte 0 `0x02` = ANC
+     *     - byte 0 `0x04` = TRANSPARENCY
+     *     - byte 1 `0x08` = ADAPTIVE
+     *   - Captured examples:
+     *     - ANC + Transparency:            `02 01 06`    (RX: `00 02 01 06 00`)
+     *     - ANC + Adaptive + Transp + Off: `02 01 07 08` (RX: `00 02 01 07 08`)
+     *
+     * Note: The wire packet has no per-ear field; HeyMelody sends this global cycle mask twice back-to-back.
+     */
+    fun encodeSetTouchHoldModes(
+        isLeft: Boolean,
+        modes: Set<NoiseControlMode>,
+        seq: Int = 0x00
+    ): ByteArray? {
+        if (modes.size < 2) return null
+        var b0 = 0
+        var b1 = 0
+        if (NoiseControlMode.OFF in modes) b0 = b0 or 0x01
+        if (NoiseControlMode.ANC in modes) b0 = b0 or 0x02
+        if (NoiseControlMode.TRANSPARENCY in modes) b0 = b0 or 0x04
+        if (NoiseControlMode.ADAPTIVE in modes) b1 = b1 or 0x08
+        val payload = if (b1 == 0) {
+            byteArrayOf(0x02, 0x01, b0.toByte())
+        } else {
+            byteArrayOf(0x02, 0x01, b0.toByte(), b1.toByte())
+        }
+        return encodeFrame(CAT_STATUS_AND_NOISE, TYPE_SET, seq, payload)
+    }
+
+    /**
      * Verified gesture framing in `btsnoop_hci.log.last` (`TX 0x01/0x04`):
      *   payload = `[0x01, ear, ctx, slotByte, actionByte]`
      *   - ear: `0x01` = Left, `0x02` = Right, `0x04` = Both (call context)
      *   - ctx: `0x01` = Before/after call, `0x06` = During call
      *
-     * Unambiguously confirmed action codes:
-     *   - `NONE` = `0x00`
-     *   - `PLAY_PAUSE` = `0x01` (SINGLE_TAP toggle `0x00` <-> `0x01`)
-     *   - `VOLUME_CONTROL` = `0x08` (initial RX table slot `0x04`)
-     *   - `CYCLE_NOISE_CONTROL` = `0x07` (initial RX table slot `0x05`)
-     *   - `ANSWER_END_CALL` = `0x1D` (CALL_DOUBLE_TAP toggle `0x00` <-> `0x1D`)
-     *   - `REJECT_CALL` = `0x1C` (CALL_LONG_PRESS toggle `0x00` <-> `0x1C`)
+     * Confirmed action codes (verified against HeyMelody left-earbud screenshot at capture time):
+     *   - `NONE`                = `0x00`
+     *   - `PLAY_PAUSE`          = `0x01` (SINGLE_TAP toggle `0x00` <-> `0x01`)
+     *   - `PREV_TRACK`          = `0x05` (initial L DOUBLE_TAP in RX `0x08/0x81`)
+     *   - `NEXT_TRACK`          = `0x06` (initial L TRIPLE_TAP in RX `0x08/0x81`)
+     *   - `CYCLE_NOISE_CONTROL` = `0x07` (initial L TOUCH_AND_HOLD in RX `0x08/0x81`)
+     *   - `VOLUME_CONTROL`      = `0x08` (initial L VOLUME_SLIDER in RX `0x08/0x81`)
+     *   - `ANSWER_END_CALL`     = `0x1D` (CALL_DOUBLE_TAP toggle `0x00` <-> `0x1D`)
+     *   - `REJECT_CALL`         = `0x1C` (CALL_LONG_PRESS toggle `0x00` <-> `0x1C`)
      *
-     * Observed on multi-choice slots (confirm exact labels with isolated capture if needed):
-     *   - `0x03`, `0x05`, `0x06`, `0x0A`, `0x11`
+     * Unconfirmed multi-option codes observed in `TX 0x01/0x04`:
+     *   - `0x03`, `0x11` (on DOUBLE_TAP / TRIPLE_TAP — VOICE_ASSISTANT vs GAME_MODE not unambiguously labeled)
+     *   - `0x0A` (on TOUCH_AND_HOLD)
      */
     fun encodeSetGesture(
         isLeft: Boolean,
@@ -364,16 +404,19 @@ object OnePlusProtocol {
         val actionByte = when (action) {
             GestureAction.NONE -> 0x00
             GestureAction.PLAY_PAUSE -> 0x01
+            GestureAction.PREV_TRACK -> 0x05
+            GestureAction.NEXT_TRACK -> 0x06
             GestureAction.CYCLE_NOISE_CONTROL -> 0x07
             GestureAction.VOLUME_CONTROL -> 0x08
             GestureAction.ANSWER_END_CALL -> 0x1D
             GestureAction.REJECT_CALL -> 0x1C
-            // Multi-option slot codes observed in TX 0x01/0x04 but not label-confirmed independently:
-            GestureAction.NEXT_TRACK,
-            GestureAction.PREV_TRACK,
+            GestureAction.SWITCH_TRACK -> {
+                // TODO("Verify opcode via HCI snoop log") — slot 0x04 was not toggled to SWITCH_TRACK in btsnoop_hci.log.last
+                return null
+            }
             GestureAction.VOICE_ASSISTANT,
             GestureAction.GAME_MODE -> {
-                // TODO("Verify opcode via HCI snoop log") — confirm exact label mapping for 0x03/0x05/0x06/0x0A/0x11
+                // TODO("Verify opcode via HCI snoop log") — confirm exact mapping between 0x03 and 0x11
                 return null
             }
         }
@@ -449,7 +492,7 @@ object OnePlusProtocol {
             }
 
             frame.category == CAT_NOISE_GET && frame.cmdType == TYPE_GET_RESP -> {
-                parseNoiseQueryPayload(p)?.let { listOf(it) }.orEmpty()
+                parseNoiseQueryPayload(p)
             }
 
             frame.category == CAT_GESTURE_GET && frame.cmdType == TYPE_GET_RESP -> {
@@ -477,7 +520,7 @@ object OnePlusProtocol {
                 0x06 -> parseBatteryPairs(sub, startIndex = 1)?.let(events::add)
                 0x05 -> parseFirmwarePayload(sub)?.let(events::add)
                 0x09 -> parseEarPlacementPairs(sub, startIndex = 1)?.let(events::add)
-                0x0C -> parseNoiseQueryPayload(sub)?.let(events::add)
+                0x0C -> events.addAll(parseNoiseQueryPayload(sub))
                 0x08 -> events.addAll(parseGestureTable(sub))
             }
         }
@@ -491,9 +534,15 @@ object OnePlusProtocol {
             0x02 -> parseEarPlacementPairs(p, startIndex = 1)?.let(::listOf).orEmpty()
             0x03 -> {
                 // Noise mode push: 03 01 01 <lo> <hi>
-                if (p.size >= 5 && p[1] == 0x01.toByte() && p[2] == 0x01.toByte()) {
-                    val modeMask = (p[3].toInt() and 0xFF) or ((p[4].toInt() and 0xFF) shl 8)
-                    mapNoiseMask(modeMask)?.let { listOf(OnePlusEvent.NoiseModeUpdate(it)) }.orEmpty()
+                // Touch & Hold cycle mask push: 03 02 01 <b0> <b1>
+                if (p.size >= 5 && p[2] == 0x01.toByte()) {
+                    val b0 = p[3].toInt() and 0xFF
+                    val b1 = p[4].toInt() and 0xFF
+                    when (p[1].toInt() and 0xFF) {
+                        0x01 -> mapNoiseMask(b0 or (b1 shl 8))?.let { listOf(OnePlusEvent.NoiseModeUpdate(it)) }.orEmpty()
+                        0x02 -> parseTouchHoldMask(b0, b1)?.let { listOf(OnePlusEvent.TouchHoldModesUpdate(it)) }.orEmpty()
+                        else -> emptyList()
+                    }
                 } else {
                     emptyList()
                 }
@@ -560,13 +609,28 @@ object OnePlusProtocol {
         }
     }
 
-    private fun parseNoiseQueryPayload(p: ByteArray): OnePlusEvent.NoiseModeUpdate? {
-        // Expected: 00 01 01 <lo> <hi>
-        if (p.size < 5 || p[0] != 0x00.toByte() || p[1] != 0x01.toByte() || p[2] != 0x01.toByte()) {
-            return null
+    private fun parseNoiseQueryPayload(p: ByteArray): List<OnePlusEvent> {
+        // Current mode:      00 01 01 <lo> <hi>
+        // Touch & Hold mask: 00 02 01 <b0> <b1>
+        if (p.size < 5 || p[0] != 0x00.toByte() || p[2] != 0x01.toByte()) {
+            return emptyList()
         }
-        val modeMask = (p[3].toInt() and 0xFF) or ((p[4].toInt() and 0xFF) shl 8)
-        return mapNoiseMask(modeMask)?.let { OnePlusEvent.NoiseModeUpdate(it) }
+        val b0 = p[3].toInt() and 0xFF
+        val b1 = p[4].toInt() and 0xFF
+        return when (p[1].toInt() and 0xFF) {
+            0x01 -> mapNoiseMask(b0 or (b1 shl 8))?.let { listOf(OnePlusEvent.NoiseModeUpdate(it)) }.orEmpty()
+            0x02 -> parseTouchHoldMask(b0, b1)?.let { listOf(OnePlusEvent.TouchHoldModesUpdate(it)) }.orEmpty()
+            else -> emptyList()
+        }
+    }
+
+    private fun parseTouchHoldMask(b0: Int, b1: Int): Set<NoiseControlMode>? {
+        val modes = linkedSetOf<NoiseControlMode>()
+        if ((b0 and 0x02) != 0) modes.add(NoiseControlMode.ANC)
+        if ((b1 and 0x08) != 0) modes.add(NoiseControlMode.ADAPTIVE)
+        if ((b0 and 0x04) != 0) modes.add(NoiseControlMode.TRANSPARENCY)
+        if ((b0 and 0x01) != 0) modes.add(NoiseControlMode.OFF)
+        return if (modes.isNotEmpty()) modes else null
     }
 
     private fun mapNoiseMask(maskLe16: Int): NoiseControlMode? = when (maskLe16) {
@@ -634,6 +698,8 @@ object OnePlusProtocol {
             val action = when (actByte) {
                 0x00 -> GestureAction.NONE
                 0x01 -> GestureAction.PLAY_PAUSE
+                0x05 -> GestureAction.PREV_TRACK
+                0x06 -> GestureAction.NEXT_TRACK
                 0x07 -> GestureAction.CYCLE_NOISE_CONTROL
                 0x08 -> GestureAction.VOLUME_CONTROL
                 0x1D -> GestureAction.ANSWER_END_CALL
@@ -641,8 +707,13 @@ object OnePlusProtocol {
                 else -> null
             } ?: return@repeat
 
-            if (ear == 0x01 || ear == 0x02) {
-                events.add(OnePlusEvent.GestureUpdate(isLeft = (ear == 0x01), slot = slot, action = action))
+            when (ear) {
+                0x01 -> events.add(OnePlusEvent.GestureUpdate(isLeft = true, slot = slot, action = action))
+                0x02 -> events.add(OnePlusEvent.GestureUpdate(isLeft = false, slot = slot, action = action))
+                0x04 -> {
+                    events.add(OnePlusEvent.GestureUpdate(isLeft = true, slot = slot, action = action))
+                    events.add(OnePlusEvent.GestureUpdate(isLeft = false, slot = slot, action = action))
+                }
             }
         }
         return events

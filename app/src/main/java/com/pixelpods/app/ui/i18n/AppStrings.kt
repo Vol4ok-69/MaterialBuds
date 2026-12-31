@@ -122,8 +122,18 @@ data class Strings(
     val actionGameMode: String,
     val actionCycleNoiseControl: String,
     val actionVolumeControl: String,
+    val actionVolumeControlDesc: String,
+    val actionSwitchTrack: String,
+    val actionSwitchTrackDesc: String,
     val actionAnswerEndCall: String,
     val actionRejectCall: String,
+    val confirm: String,
+    val touchHoldSheetSubtitle: (Int) -> String,
+    val noiseAncDesc: String,
+    val noiseAdaptiveDesc: String,
+    val noiseTransparencyDesc: String,
+    val noiseOffDesc: String,
+    val modeOffDot: String,
     // Fast Pair & Permissions
     val openAppButton: String,
     val closeCd: String,
@@ -178,6 +188,25 @@ data class Strings(
         NoiseControlMode.OFF -> modeOffShort
     }
 
+    fun noiseDesc(mode: NoiseControlMode): String = when (mode) {
+        NoiseControlMode.ANC -> noiseAncDesc
+        NoiseControlMode.ADAPTIVE -> noiseAdaptiveDesc
+        NoiseControlMode.TRANSPARENCY -> noiseTransparencyDesc
+        NoiseControlMode.OFF -> noiseOffDesc
+    }
+
+    fun touchHoldLabel(mode: NoiseControlMode): String = when (mode) {
+        NoiseControlMode.ANC -> modeAnc
+        NoiseControlMode.ADAPTIVE -> modeAdaptive
+        NoiseControlMode.TRANSPARENCY -> modeTransparency
+        NoiseControlMode.OFF -> modeOffDot
+    }
+
+    fun touchHoldSummary(modes: Set<NoiseControlMode>): String =
+        com.pixelpods.app.protocol.GestureConfig.TOUCH_HOLD_MODE_ORDER
+            .filter { it in modes }
+            .joinToString(" / ") { touchHoldLabel(it) }
+
     fun spatialLabel(mode: SpatialAudioMode): String = when (mode) {
         SpatialAudioMode.OFF -> spatialOff
         SpatialAudioMode.FIXED -> spatialFixed
@@ -210,8 +239,15 @@ data class Strings(
         GestureAction.GAME_MODE -> actionGameMode
         GestureAction.CYCLE_NOISE_CONTROL -> actionCycleNoiseControl
         GestureAction.VOLUME_CONTROL -> actionVolumeControl
+        GestureAction.SWITCH_TRACK -> actionSwitchTrack
         GestureAction.ANSWER_END_CALL -> actionAnswerEndCall
         GestureAction.REJECT_CALL -> actionRejectCall
+    }
+
+    fun gestureActionDesc(action: GestureAction): String? = when (action) {
+        GestureAction.VOLUME_CONTROL -> actionVolumeControlDesc
+        GestureAction.SWITCH_TRACK -> actionSwitchTrackDesc
+        else -> null
     }
 
     fun placementLabel(placement: PodPlacement): String? = when (placement) {
@@ -296,23 +332,41 @@ val RussianStrings = Strings(
     gesturesSubtitle = "Настройте сенсорное управление отдельно для каждого наушника",
     sectionBeforeAfterCall = "До или после вызова",
     sectionDuringCall = "Во время вызова",
-    slotSingleTap = "Одинарное касание",
+    slotSingleTap = "Касание",
     slotDoubleTap = "Двойное касание",
     slotTripleTap = "Тройное касание",
-    slotVolumeSlider = "Ползунок громкости",
+    slotVolumeSlider = "Ползунок",
     slotTouchAndHold = "Нажатие с удержанием",
     slotCallDoubleTap = "Двойное касание",
     slotCallLongPress = "Долгое нажатие с удержанием",
-    actionNone = "Выкл",
-    actionPlayPause = "Воспроизведение / пауза",
-    actionNextTrack = "Следующий трек",
-    actionPrevTrack = "Предыдущий трек",
-    actionVoiceAssistant = "Голосовой ассистент",
+    actionNone = "Нет",
+    actionPlayPause = "Воспроизведение/пауза",
+    actionNextTrack = "Следующая композиция",
+    actionPrevTrack = "Предыдущий",
+    actionVoiceAssistant = "Голосовой помощник",
     actionGameMode = "Игровой режим",
     actionCycleNoiseControl = "Переключение режимов шумоподавления",
     actionVolumeControl = "Регулировка громкости",
-    actionAnswerEndCall = "Ответить / завершить вызов",
+    actionVolumeControlDesc = "Для регулировки громкости проведите пальцем вверх или вниз по стержню наушника.",
+    actionSwitchTrack = "Переключить композицию",
+    actionSwitchTrackDesc = "Для переключения между композициями проведите пальцем вверх или вниз по стержню наушника.",
+    actionAnswerEndCall = "Ответить на вызов / завершить вызов",
     actionRejectCall = "Отклонить вызов",
+    confirm = "Подтвердить",
+    touchHoldSheetSubtitle = { count ->
+        val word = when {
+            count % 100 in 11..14 -> "вариантов"
+            count % 10 == 1 -> "вариант"
+            count % 10 in 2..4 -> "варианта"
+            else -> "вариантов"
+        }
+        "Выбрано $count $word. Нажмите и удерживайте для переключения между ними."
+    },
+    noiseAncDesc = "Значительное подавление внешнего шума",
+    noiseAdaptiveDesc = "Автоматическое снижение шума с учётом окружающей среды",
+    noiseTransparencyDesc = "Может быть слышен внешний шум",
+    noiseOffDesc = "Без эффекта шумоподавления",
+    modeOffDot = "Выкл.",
     openAppButton = "Открыть MaterialBuds",
     closeCd = "Закрыть",
     permBtTitle = "Нужен доступ к Bluetooth",
@@ -424,23 +478,41 @@ val UkrainianStrings = Strings(
     gesturesSubtitle = "Налаштуйте сенсорне керування окремо для кожного навушника",
     sectionBeforeAfterCall = "До або після виклику",
     sectionDuringCall = "Під час виклику",
-    slotSingleTap = "Одинарний дотик",
+    slotSingleTap = "Дотик",
     slotDoubleTap = "Подвійний дотик",
     slotTripleTap = "Потрійний дотик",
-    slotVolumeSlider = "Повзунок гучності",
+    slotVolumeSlider = "Повзунок",
     slotTouchAndHold = "Натискання з утриманням",
     slotCallDoubleTap = "Подвійний дотик",
     slotCallLongPress = "Довге натискання з утриманням",
-    actionNone = "Вимк",
-    actionPlayPause = "Відтворення / пауза",
-    actionNextTrack = "Наступний трек",
-    actionPrevTrack = "Попередній трек",
-    actionVoiceAssistant = "Голосовий асистент",
+    actionNone = "Немає",
+    actionPlayPause = "Відтворення/пауза",
+    actionNextTrack = "Наступна композиція",
+    actionPrevTrack = "Попередній",
+    actionVoiceAssistant = "Голосовий помічник",
     actionGameMode = "Ігровий режим",
     actionCycleNoiseControl = "Перемикання режимів шумозаглушення",
     actionVolumeControl = "Регулювання гучності",
-    actionAnswerEndCall = "Відповісти / завершити виклик",
+    actionVolumeControlDesc = "Щоб відрегулювати гучність, проведіть пальцем угору або вниз по ніжці навушника.",
+    actionSwitchTrack = "Перемкнути композицію",
+    actionSwitchTrackDesc = "Щоб перемикати композиції, проведіть пальцем угору або вниз по ніжці навушника.",
+    actionAnswerEndCall = "Відповісти на виклик / завершити виклик",
     actionRejectCall = "Відхилити виклик",
+    confirm = "Підтвердити",
+    touchHoldSheetSubtitle = { count ->
+        val word = when {
+            count % 100 in 11..14 -> "варіантів"
+            count % 10 == 1 -> "варіант"
+            count % 10 in 2..4 -> "варіанта"
+            else -> "варіантів"
+        }
+        "Вибрано $count $word. Натисніть і утримуйте для перемикання між ними."
+    },
+    noiseAncDesc = "Значне придушення зовнішнього шуму",
+    noiseAdaptiveDesc = "Автоматичне зниження шуму з урахуванням навколишнього середовища",
+    noiseTransparencyDesc = "Може бути чутно зовнішній шум",
+    noiseOffDesc = "Без ефекту шумозаглушення",
+    modeOffDot = "Вимк.",
     openAppButton = "Відкрити MaterialBuds",
     closeCd = "Закрити",
     permBtTitle = "Потрібен доступ до Bluetooth",
@@ -552,23 +624,36 @@ val EnglishStrings = Strings(
     gesturesSubtitle = "Customize touch controls independently for each earbud",
     sectionBeforeAfterCall = "Before or after a call",
     sectionDuringCall = "During a call",
-    slotSingleTap = "Single tap",
+    slotSingleTap = "Tap",
     slotDoubleTap = "Double tap",
     slotTripleTap = "Triple tap",
-    slotVolumeSlider = "Volume slider",
+    slotVolumeSlider = "Slider",
     slotTouchAndHold = "Touch & hold",
     slotCallDoubleTap = "Double tap",
     slotCallLongPress = "Long press & hold",
-    actionNone = "Off",
-    actionPlayPause = "Play / Pause",
+    actionNone = "None",
+    actionPlayPause = "Play/Pause",
     actionNextTrack = "Next track",
-    actionPrevTrack = "Previous track",
+    actionPrevTrack = "Previous",
     actionVoiceAssistant = "Voice assistant",
     actionGameMode = "Game mode",
     actionCycleNoiseControl = "Switch noise control modes",
     actionVolumeControl = "Volume control",
+    actionVolumeControlDesc = "Slide up or down on the earbud stem to adjust volume.",
+    actionSwitchTrack = "Switch tracks",
+    actionSwitchTrackDesc = "Slide up or down on the earbud stem to switch between tracks.",
     actionAnswerEndCall = "Answer / End call",
-    actionRejectCall = "Decline call",
+    actionRejectCall = "Reject call",
+    confirm = "Confirm",
+    touchHoldSheetSubtitle = { count ->
+        val word = if (count == 1) "option" else "options"
+        "$count $word selected. Press and hold to switch between them."
+    },
+    noiseAncDesc = "Significantly reduces external noise",
+    noiseAdaptiveDesc = "Automatically adjusts noise reduction to your surroundings",
+    noiseTransparencyDesc = "External sound can be heard",
+    noiseOffDesc = "No noise control effect",
+    modeOffDot = "Off",
     openAppButton = "Open MaterialBuds",
     closeCd = "Close",
     permBtTitle = "Bluetooth access required",
