@@ -1782,6 +1782,10 @@ private fun EqualizerSheet(
 ) {
     val s = LocalAppStrings.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var localBassWaveLevel by remember(bassWaveLevel) { mutableIntStateOf(bassWaveLevel) }
+    var localBands by remember(bands, preset) {
+        mutableStateOf(List(EqPreset.BAND_LABELS.size) { bands.getOrElse(it) { 0 } })
+    }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
@@ -1883,8 +1887,13 @@ private fun EqualizerSheet(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Slider(
-                                value = bassWaveLevel.toFloat(),
-                                onValueChange = { onBassWaveLevelChange(it.roundToInt()) },
+                                value = localBassWaveLevel.toFloat(),
+                                onValueChange = { localBassWaveLevel = it.roundToInt() },
+                                onValueChangeFinished = {
+                                    if (localBassWaveLevel != bassWaveLevel) {
+                                        onBassWaveLevelChange(localBassWaveLevel)
+                                    }
+                                },
                                 valueRange = EqPreset.BASSWAVE_MIN.toFloat()..EqPreset.BASSWAVE_MAX.toFloat(),
                                 steps = EqPreset.BASSWAVE_MAX - EqPreset.BASSWAVE_MIN - 1,
                                 modifier = Modifier.weight(1f)
@@ -1909,7 +1918,7 @@ private fun EqualizerSheet(
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     EqPreset.BAND_LABELS.forEachIndexed { index, freq ->
-                        val gain = bands.getOrElse(index) { 0 }
+                        val gain = localBands.getOrElse(index) { 0 }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
@@ -1923,7 +1932,18 @@ private fun EqualizerSheet(
                             )
                             Slider(
                                 value = gain.toFloat(),
-                                onValueChange = { onBandChange(index, it.roundToInt()) },
+                                onValueChange = { newValue ->
+                                    val rounded = newValue.roundToInt()
+                                    if (rounded != localBands.getOrElse(index) { 0 }) {
+                                        localBands = localBands.toMutableList().apply { set(index, rounded) }
+                                    }
+                                },
+                                onValueChangeFinished = {
+                                    val committed = localBands.getOrElse(index) { 0 }
+                                    if (committed != bands.getOrElse(index) { 0 }) {
+                                        onBandChange(index, committed)
+                                    }
+                                },
                                 valueRange = EqPreset.MIN_DB.toFloat()..EqPreset.MAX_DB.toFloat(),
                                 steps = EqPreset.MAX_DB - EqPreset.MIN_DB - 1,
                                 modifier = Modifier.weight(1f)
